@@ -40,7 +40,7 @@ const clock = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute:
 
 const say = (mode, text) => { root.classList.toggle('live', mode === 'live'); root.classList.toggle('bad', mode === 'bad'); $('stateText').textContent = text; };
 let heardTimer; const heard = () => { root.classList.add('heard'); clearTimeout(heardTimer); heardTimer = setTimeout(() => root.classList.remove('heard'), 1800); };
-const VERSION = '3.2', BUILT = '2026-12-24';
+const VERSION = '3.3', BUILT = '2026-12-24';
 let errors = []; try { errors = JSON.parse(localStorage.getItem(KEY + '-errors')) || []; } catch {}
 const error = (code, text) => { errors.push({ code, text, at: new Date().toLocaleString(), v: VERSION }); errors = errors.slice(-12); try { localStorage.setItem(KEY + '-errors', JSON.stringify(errors)); } catch {} paintErrors(); };
 const paintErrors = () => { const e = errors.at(-1); $('version').textContent = 'Version ' + VERSION + ' for Windows'; $('lastError').textContent = e ? 'Last error: ' + e.code + ', ' + e.at : 'No errors so far'; $('clear').hidden = !e; };
@@ -52,7 +52,7 @@ const trouble = (text, label, act) => {
 };
 $('fixCopy').onclick = $('log').onclick = async e => {
   const b = e.currentTarget;
-  const t = 'Hey Claude app report\nVersion ' + VERSION + ' for Windows, on its own (' + BUILT + ')\n' + (navigator.userAgent.match(/Windows NT [\d.]+|Claude\/[\d.]+|Chrome\/\d+/g) || []).join(' ') + '\n' + JSON.stringify({ ...set, mic: set.mic ? 'chosen' : 'default', chat: set.chat ? 'remembered' : 'none', spot: set.spot ? 'moved' : 'usual', print: set.print ? 'taught' : 'none' }) + '\nErrors:\n' + (errors.map(e => e.at + '  v' + e.v + '  ' + e.code + '  ' + e.text).join('\n') || 'none') + '\n\n' + (before.length ? 'Before it last stopped:\n' + before.join('\n') + '\nThis time:\n' : '') + diary.join('\n') + '\n\nWhy the window closed or hid:\n' + (await desk?.life?.().catch(() => []) || []).join('\n');
+  const t = 'Hey Claude app report\nVersion ' + VERSION + ' for Windows, on its own (' + BUILT + ')\n' + (navigator.userAgent.match(/Windows NT [\d.]+|Claude\/[\d.]+|Chrome\/\d+/g) || []).join(' ') + '\n' + JSON.stringify({ ...set, mic: set.mic ? 'chosen' : 'default', chat: set.chat ? 'remembered' : 'none', chatName: undefined, spot: set.spot ? 'moved' : 'usual', print: set.print ? 'taught' : 'none' }) + '\nErrors:\n' + (errors.map(e => e.at + '  v' + e.v + '  ' + e.code + '  ' + e.text).join('\n') || 'none') + '\n\n' + (before.length ? 'Before it last stopped:\n' + before.join('\n') + '\nThis time:\n' : '') + diary.join('\n') + '\n\nWhy the window closed or hid:\n' + (await desk?.life?.().catch(() => []) || []).join('\n');
   try { await navigator.clipboard.writeText(t); b.textContent = 'Copied'; } catch { b.textContent = 'Could not copy, select it below'; $('reportText').hidden = false; $('reportText').value = t; $('reportText').select(); }
   setTimeout(() => { b.textContent = 'Copy report'; }, 4000);
 };
@@ -61,7 +61,7 @@ $('fixCopy').onclick = $('log').onclick = async e => {
 let recent = []; try { recent = JSON.parse(localStorage.getItem(KEY + '-recent')) || []; } catch {}
 const keepRecent = () => { try { localStorage.setItem(KEY + '-recent', JSON.stringify(recent)); } catch {} };
 const addAnswer = text => {
-  const [q, a, u] = text.split('\x1f'); if (!q || !a) return; const one = { q: q.slice(0, 600), a: a.replace(/\x1e/g, '\n').slice(0, 6000), u: /^https:\/\/claude\.ai\/chat\/[\w-]+$/.test(u) ? u : '', t: Date.now() };
+  const [q, a, u] = text.split('\x1f'); if (!q || !a) return; const one = { q: q.slice(0, 600), a: a.replace(/\x1e/g, '\n').slice(0, 6000), u: /^https:\/\/claude\.ai\/([\w-]+\/)+[\w-]{12,}$/.test(u) ? u : '', t: Date.now() };
   if (recent[0] && recent[0].q === one.q && (recent[0].u === one.u || !recent[0].u)) recent[0] = { ...one, t: recent[0].t }; else recent.unshift(one);   // the full text can follow a moment after the spoken one
   recent = recent.slice(0, 8); keepRecent(); paintRecent();
 };
@@ -121,10 +121,11 @@ const launchHelper = async () => {
 };
 const order = async line => { const h = await startHelper(); await Promise.race([h.isReady, wait(20000).then(() => { throw new Error('The Windows helper did not start'); })]); await h.c.stdin.write(line + '\n'); };
 const answer = (tag, text, ready) => {
-  if (tag === 'chat') { set.chat = text; keep(); return; }
+  if (tag === 'chat') { set.chat = text; set.chatName = ''; keep(); return; }
+  if (tag === 'title') { set.chatName = text.slice(0, 200); keep(); return; }
   if (tag === 'talk') { addAnswer(text); return; }
   if (!/^(go|said|turn)$/.test(tag)) note(tag + (text ? ': ' + text : ''));
-  if (tag === 'ready') { sinceSignIn = parseInt(text, 10); ready.ok(); order('tray ' + (set.tray ? 'on' : 'off')).catch(() => {}); tell(look()); tell('hang ' + set.hang); for (const u of new Set(recent.map(r => r.u))) if (u) tell('knows ' + u); tell('spot ' + (set.spot || 'none')); if (set.chat) tell('chat ' + set.chat); return; }
+  if (tag === 'ready') { sinceSignIn = parseInt(text, 10); ready.ok(); order('tray ' + (set.tray ? 'on' : 'off')).catch(() => {}); tell(look()); tell('hang ' + set.hang); for (const u of new Set(recent.map(r => r.u))) if (u) tell('knows ' + u); tell('spot ' + (set.spot || 'none')); if (set.chat) tell('chat ' + set.chat + (/^[\x20-\x7e]+$/.test(set.chatName || '') ? ' ' + set.chatName : '')); return; }
   if (tag === 'moved') { set.spot = text; keep(); return; }
   if (tag === 'said') { write(false); return; }
   if (tag === 'turn') { if (talking === 'voice') write(true); return; }
@@ -179,13 +180,13 @@ const watchOut = () => { clearTimeout(outTimer); if (outUntil()) outTimer = setT
 const wake = async (byVoice, score, same) => {
   if (byVoice && outUntil() && !talking) { note('heard the phrase, but Claude is used up until ' + outTime()); $('last').textContent = 'Heard you at ' + clock() + ', but Claude is used up until ' + outTime() + '.'; return; }
   if (talking && !byVoice) return tell('stop');
-  const cut = talking === 'typed';   // "Hey Claude" while the typing pop-up is open: end that thought and open an empty one, for a new chat
+  const cut = talking === 'typed';   // "Hey Claude" while the typing pop-up is open: end that thought and open an empty one, in a new chat or the same one, as chosen
   if (lessons || checking || talking && !cut || busyAt && Date.now() - busyAt < 20000) return;
   mode = { show: set.show, type: set.type };
-  busyAt = Date.now(); note(byVoice ? 'heard the phrase, score ' + score.toFixed(2) + (same != null ? ', voice match ' + same.toFixed(2) : '') : 'started by hand');
+  busyAt = Date.now(); note((byVoice ? 'heard the phrase, score ' + score.toFixed(2) + (same != null ? ', voice match ' + same.toFixed(2) : '') : 'started by hand') + ', ' + ({ bar: 'pop-up', quiet: 'background', full: 'full Claude' })[mode.show] + (mode.type ? ', typing' : '') + (set.fresh ? ', new chat' : ', same chat'));
   if (byVoice) $('last').textContent = 'Last heard at ' + clock() + '.';
   if (live) say('live', 'Opening Claude');
-  try { await order('wake ' + (set.fresh || cut ? 'new' : 'current') + ' ' + (byVoice && set.quiet ? 'skipfull' : 'no') + ' ' + mode.show + ' ' + (mode.type ? 'type' : 'talk') + ' ' + set.pad); }
+  try { await order('wake ' + (set.fresh ? 'new' : 'current') + ' ' + (byVoice && set.quiet ? 'skipfull' : 'no') + ' ' + mode.show + ' ' + (mode.type ? 'type' : 'talk') + ' ' + set.pad); }
   catch (e) {
     note(String(e.message)); busyAt = 0; settle();
     try { await desk.childProcess.exec('start "" "claude://claude.ai/new"'); chime(); trouble('HC-05|Claude opened, but Windows blocked the part that presses its voice button. Press the sound wave in the message box to talk.'); }
