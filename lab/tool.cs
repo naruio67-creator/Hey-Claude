@@ -45,14 +45,17 @@ static class Tool {
   [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr to, int x, int y, int w, int h, IntPtr from, int fx, int fy, uint how);
   static string Text(IntPtr h) { StringBuilder b = new StringBuilder(512); GetWindowText(h, b, 512); return b.ToString(); }
   static string Cls(IntPtr h) { StringBuilder b = new StringBuilder(256); GetClassName(h, b, 256); return b.ToString(); }
-  static readonly Dictionary<uint, string> procs = new Dictionary<uint, string>();
-  static string Proc(uint pid) { string n; lock (procs) { if (procs.TryGetValue(pid, out n)) return n; } try { n = Process.GetProcessById((int)pid).ProcessName; } catch { n = "?"; } lock (procs) procs[pid] = n; return n; }
+  static readonly Dictionary<string, string> procs = new Dictionary<string, string>();   // by number and birth: Windows gives the number of a program that has ended to a new one
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(int rights, bool pass, uint pid); [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr p, out long born, out long ended, out long kernel, out long user); [DllImport("kernel32.dll", EntryPoint = "CloseHandle")] static extern bool LetGo(IntPtr h);
+  static long Born(uint pid) { IntPtr h = OpenProcess(0x1000, false, pid); if (h == IntPtr.Zero) return 0; long b, e, k, u; bool ok = GetProcessTimes(h, out b, out e, out k, out u); LetGo(h); return ok ? b : 0; }
+  static string Proc(uint pid) { string n, id = pid + "/" + Born(pid); lock (procs) { if (procs.TryGetValue(id, out n)) return n; } try { n = Process.GetProcessById((int)pid).ProcessName; } catch { n = "?"; } lock (procs) procs[id] = n; return n; }
 
   [STAThread] static int Main(string[] a) {
     try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { }
     if (a.Length > 5 && a[0] == "normal") {
       Form f = new Form(); f.Text = a[1]; f.StartPosition = FormStartPosition.Manual; f.Bounds = new Rectangle(int.Parse(a[2]), int.Parse(a[3]), int.Parse(a[4]), int.Parse(a[5])); f.BackColor = Color.White;
       TextBox t = new TextBox(); t.Multiline = true; t.Dock = DockStyle.Fill; t.Font = new Font("Segoe UI", 12); t.BorderStyle = BorderStyle.None; f.Controls.Add(t); int n = 0; Button b = new Button(); b.Text = "Pressed 0"; b.Dock = DockStyle.Top; b.Height = 40; b.Click += delegate { b.Text = "Pressed " + ++n; }; f.Controls.Add(b); if (a.Length > 6) f.WindowState = FormWindowState.Minimized; Application.Run(f); return 0; }
+    if (a.Length > 1 && a[0] == "full") { Form f = new Form(); f.Text = a[1]; f.FormBorderStyle = FormBorderStyle.None; f.StartPosition = FormStartPosition.Manual; f.Bounds = Screen.PrimaryScreen.Bounds; f.BackColor = Color.Black; f.Shown += delegate { f.Activate(); }; Application.Run(f); return 0; }      // fills the whole screen, as a game or a film does
     if (a.Length > 1 && a[0] == "watch") return Watch(a[1]);
     return 2;
   }
@@ -116,6 +119,19 @@ static class Tool {
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
   static double Lum(int c) { double[] v = new double[3]; for (int i = 0; i < 3; i++) { double x = ((c >> (16 - 8 * i)) & 255) / 255.0; v[i] = x <= .03928 ? x / 12.92 : Math.Pow((x + .055) / 1.055, 2.4); } return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; }
   static double Ratio(int a, int b) { double x = Lum(a), y = Lum(b); return (Math.Max(x, y) + .05) / (Math.Min(x, y) + .05); }
+  // ---- a program that has several windows, some without a title ----
+  [StructLayout(LayoutKind.Sequential)] struct ICONID { public int Size; public IntPtr Window; public uint Id; public Guid Guid; }
+  [DllImport("shell32.dll")] static extern int Shell_NotifyIconGetRect(ref ICONID i, out RECT r);
+  [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c);
+  static HashSet<uint> Pids(string name) { HashSet<uint> s = new HashSet<uint>(); foreach (Process p in Process.GetProcessesByName(name)) s.Add((uint)p.Id); return s; }
+  static string Wins(string name, bool all) { // hwnd|visible|minimized|x,y,w,h|topmost|layered|takes no focus|taskbar button|enabled|front|class|title, one after another, from top to bottom
+    HashSet<uint> who = Pids(name); StringBuilder s = new StringBuilder(); IntPtr fg = GetForegroundWindow();
+    EnumWindows(delegate(IntPtr h, IntPtr l) { uint pid; GetWindowThreadProcessId(h, out pid); if (!who.Contains(pid)) return true; bool v = IsWindowVisible(h); if (!v && !all) return true; RECT r; GetWindowRect(h, out r); int ex = GetWindowLong(h, -20); bool button = v && ((ex & 0x40000) != 0 || (ex & 0x80) == 0 && GetWindow(h, 4) == IntPtr.Zero);
+      s.Append(h.ToInt64()).Append('|').Append(v ? 1 : 0).Append('|').Append(IsIconic(h) ? 1 : 0).Append('|').Append(r.L + "," + r.T + "," + (r.R - r.L) + "," + (r.B - r.T)).Append('|').Append((ex & 8) != 0 ? 1 : 0).Append('|').Append((ex & 0x80000) != 0 ? 1 : 0).Append('|').Append((ex & 0x8000000) != 0 ? 1 : 0).Append('|').Append(button ? 1 : 0).Append('|').Append(IsWindowEnabled(h) ? 1 : 0).Append('|').Append(h == fg ? 1 : 0).Append('|').Append(Cls(h).Replace('|', '/')).Append('|').Append(Text(h).Replace('|', '/')).Append("\u001f"); return true; }, IntPtr.Zero); return s.ToString(); }
+  static string Icons(string name) { // its icons by the clock: Windows tells where an icon is only if there is one
+    HashSet<uint> who = Pids(name); List<IntPtr> own = new List<IntPtr>(); EnumWindows(delegate(IntPtr h, IntPtr l) { uint pid; GetWindowThreadProcessId(h, out pid); if (who.Contains(pid)) own.Add(h); return true; }, IntPtr.Zero); int n = 0; string where = "";
+    foreach (IntPtr h in own) for (uint id = 0; id < 40; id++) { ICONID i = new ICONID(); i.Size = Marshal.SizeOf(typeof(ICONID)); i.Window = h; i.Id = id; RECT r; if (Shell_NotifyIconGetRect(ref i, out r) == 0) { n++; where += " " + r.L + "," + r.T; } } return n + where; }
   static string Do(string line) {
     string[] a = line.Split(' '); string rest = line.IndexOf(' ') < 0 ? "" : line.Substring(line.IndexOf(' ') + 1);
     switch (a[0]) {
@@ -142,6 +158,12 @@ static class Tool {
         int X = int.Parse(a[1]), Y = int.Parse(a[2]), W = int.Parse(a[3]), H = int.Parse(a[4]); using (Bitmap m = new Bitmap(W, H)) { using (Graphics g = Graphics.FromImage(m)) g.CopyFromScreen(X, Y, 0, 0, m.Size); int lo = 255, hi = 0, top = 0, steep = 0, edge = 0; int[,] v = new int[W, H]; for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { Color c = m.GetPixel(x, y); int l = (c.R * 3 + c.G * 6 + c.B) / 10; v[x, y] = l; if (l < lo) lo = l; if (l > hi) hi = l; }
           int span = Math.Max(1, hi - lo); for (int y = 0; y < H; y++) for (int x = 1; x < W; x++) { int d = Math.Abs(v[x, y] - v[x - 1, y]); if (d > top) top = d; if (d * 100 > span * 15) edge++; if (d * 100 > span * 45) steep++; } return "darkest " + lo + ", lightest " + hi + ", steepest step " + top * 100 / span + "% of that, " + (edge == 0 ? 0 : steep * 100 / edge) + "% of the edges are steep"; } }
       case "torn": return torn.ToString();
+      case "wins": return Wins(a.Length > 2 ? rest.Substring(0, rest.LastIndexOf(' ')).Replace('_', ' ') : a[1].Replace('_', ' '), a.Length > 2 && a[a.Length - 1] == "all");
+      case "icons": return Icons(rest.Replace('_', ' '));
+      case "procs": { string r = ""; foreach (Process p in Process.GetProcessesByName(rest.Replace('_', ' '))) { double cpu = -1; string from = "?"; try { cpu = p.TotalProcessorTime.TotalMilliseconds; } catch { } try { from = p.MainModule.FileName; } catch { } r += p.Id + "|" + cpu.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "|" + from + "\u001f"; } return r; }
+      case "end": { int n = 0; foreach (Process p in Process.GetProcessesByName(rest.Replace('_', ' '))) try { p.Kill(); n++; } catch { } return n.ToString(); }
+      case "endpid": Process.GetProcessById(int.Parse(a[1])).Kill(); return "ok";
+      case "level": { IntPtr h = new IntPtr(long.Parse(a[1])); SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, 0x13); return "ok"; }
       case "pace": pace = int.Parse(a[1]); return "ok";
       case "at": { PT p = new PT(); p.X = int.Parse(a[1]); p.Y = int.Parse(a[2]); IntPtr h = GetAncestor(WindowFromPoint(p), 2); uint pid; GetWindowThreadProcessId(h, out pid); return Proc(pid) + "/" + Cls(h) + "/" + Text(h); }
       case "killbar": { uint pid; GetWindowThreadProcessId(Win("bar"), out pid); Process k = Process.GetProcessById((int)pid); if (k.ProcessName.ToLowerInvariant() != "powershell") throw new Exception("that is not the helper but " + k.ProcessName); k.Kill(); return "killed " + k.ProcessName + " " + pid; }
