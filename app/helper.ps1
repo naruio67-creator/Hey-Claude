@@ -212,12 +212,17 @@ public static class Hc {
   public static void Guard(IntPtr claude, IntPtr home, bool lower, IntPtr above) {
     lock (post) { watched = claude; owner = home; sink = lower; over = above; if (claude != IntPtr.Zero && (guard == null || !guard.IsAlive)) { guard = new System.Threading.Thread(Stand); guard.IsBackground = true; guard.Priority = System.Threading.ThreadPriority.AboveNormal; guard.Start(); } }
   }
+  [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
+  [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint ms);
   static void Stand() {
+    timeBeginPeriod(1); try { Look(); } finally { timeEndPeriod(1); }      // without this a sleep of 1 ms takes up to 16, and each of them can cost a letter
+  }
+  static void Look() {
     for (;;) {
       IntPtr c, to, up; bool low; lock (post) { c = watched; to = owner; up = over; low = sink; if (c == IntPtr.Zero) { guard = null; return; } }
       IntPtr f = Foreground(); if (f == c || c == new IntPtr(-1) && f != to && f != IntPtr.Zero && Claudes(f)) { if (to != c && Shown(to)) { INPUT[] i = new INPUT[1]; SendInput(1, i, Marshal.SizeOf(typeof(INPUT))); SetForegroundWindow(to); if (!low && up != IntPtr.Zero && Shown(up)) SetWindowPos(c, up, 0, 0, 0, 0, 0x13); } }
       else if (f != IntPtr.Zero && f != to) lock (post) if (watched == c) owner = f;      // you went to another window: from now on that one
-      System.Threading.Thread.Sleep(2);
+      System.Threading.Thread.Sleep(1);
     }
   }
   // The nearest window that lies over this one, so that it can go back to its place among them.
