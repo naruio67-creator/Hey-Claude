@@ -66,7 +66,10 @@ static class Tool {
     try { DwmGetWindowAttribute(h, 14, out cl, 4); } catch { }
     return (IsWindowVisible(h) ? 1 : 0) + "," + (IsIconic(h) ? 1 : 0) + "," + r.L + "," + r.T + "," + (r.R - r.L) + "," + (r.B - r.T) + "," + al + "," + cl + "," + ((ex & 0x20) != 0 ? 1 : 0) + "," + ((ex & 8) != 0 ? 1 : 0);
   }
-  static string Look() {
+  static volatile int torn;
+  static string Look() { for (int i = 0; ; i++) { string order, l = LookOnce(out order); if (i > 6 || Order() == order) return l; torn++; } }
+  static string Order() { StringBuilder o = new StringBuilder(); EnumWindows(delegate(IntPtr h, IntPtr l) { int i = Array.IndexOf(now, h); if (i >= 0 && IsWindowVisible(h) && !IsIconic(h)) o.Append(i); return true; }, IntPtr.Zero); return o.ToString(); }
+  static string LookOnce(out string quick) {
     IntPtr[] seen = new IntPtr[5]; long[] area = new long[5]; IntPtr task = IntPtr.Zero; List<IntPtr> order = new List<IntPtr>(); IntPtr fg = GetForegroundWindow();
     EnumWindows(delegate(IntPtr h, IntPtr l) {
       string t = Text(h); if (t.Length == 0) { if (task == IntPtr.Zero && Cls(h) == "Shell_TrayWnd") { task = h; order.Add(h); } return true; } int i = -1; uint pid;
@@ -77,7 +80,7 @@ static class Tool {
     StringBuilder s = new StringBuilder(); s.Append((DateTime.UtcNow.Ticks - 621355968000000000L) / 10000).Append('|'); string who = fg == IntPtr.Zero ? "none" : "";
     for (int i = 0; i < 5; i++) { now[i] = seen[i]; if (fg != IntPtr.Zero && fg == seen[i]) who = names[i]; }
     if (who == "") { uint pid; GetWindowThreadProcessId(fg, out pid); who = "other:" + Proc(pid) + "/" + Cls(fg) + "/" + Text(fg).Replace('|', '/'); }
-    s.Append(who).Append('|'); string o = ""; foreach (IntPtr h in order) { if (h == task) { if (IsWindowVisible(h)) o += (o == "" ? "" : ">") + "taskbar"; continue; } int i = Array.IndexOf(seen, h); if (i >= 0 && IsWindowVisible(h) && !IsIconic(h)) o += (o == "" ? "" : ">") + names[i]; } s.Append(o);
+    s.Append(who).Append('|'); string o = "", q = ""; foreach (IntPtr h in order) { if (h == task) { if (IsWindowVisible(h)) o += (o == "" ? "" : ">") + "taskbar"; continue; } int i = Array.IndexOf(seen, h); if (i >= 0 && IsWindowVisible(h) && !IsIconic(h)) { o += (o == "" ? "" : ">") + names[i]; q += i; } } s.Append(o); quick = q;
     for (int i = 0; i < 5; i++) s.Append('|').Append(One(seen[i])); return s.ToString();
   }
   static int Watch(string file) {
@@ -137,6 +140,7 @@ static class Tool {
       case "sharp": { // how steep the edges in a part of the screen are: text drawn at its real size jumps from dark to light within one or two pixels
         int X = int.Parse(a[1]), Y = int.Parse(a[2]), W = int.Parse(a[3]), H = int.Parse(a[4]); using (Bitmap m = new Bitmap(W, H)) { using (Graphics g = Graphics.FromImage(m)) g.CopyFromScreen(X, Y, 0, 0, m.Size); int lo = 255, hi = 0, top = 0, steep = 0, edge = 0; int[,] v = new int[W, H]; for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { Color c = m.GetPixel(x, y); int l = (c.R * 3 + c.G * 6 + c.B) / 10; v[x, y] = l; if (l < lo) lo = l; if (l > hi) hi = l; }
           int span = Math.Max(1, hi - lo); for (int y = 0; y < H; y++) for (int x = 1; x < W; x++) { int d = Math.Abs(v[x, y] - v[x - 1, y]); if (d > top) top = d; if (d * 100 > span * 15) edge++; if (d * 100 > span * 45) steep++; } return "darkest " + lo + ", lightest " + hi + ", steepest step " + top * 100 / span + "% of that, " + (edge == 0 ? 0 : steep * 100 / edge) + "% of the edges are steep"; } }
+      case "torn": return torn.ToString();
       case "pace": pace = int.Parse(a[1]); return "ok";
       case "at": { PT p = new PT(); p.X = int.Parse(a[1]); p.Y = int.Parse(a[2]); IntPtr h = GetAncestor(WindowFromPoint(p), 2); uint pid; GetWindowThreadProcessId(h, out pid); return Proc(pid) + "/" + Cls(h) + "/" + Text(h); }
       case "killbar": { uint pid; GetWindowThreadProcessId(Win("bar"), out pid); Process k = Process.GetProcessById((int)pid); if (k.ProcessName.ToLowerInvariant() != "powershell") throw new Exception("that is not the helper but " + k.ProcessName); k.Kill(); return "killed " + k.ProcessName + " " + pid; }

@@ -51,7 +51,7 @@ let older = []; const likeNew = async () => { // the page and its Windows part s
   older = older.concat(await events()); await js("localStorage.clear(), localStorage.setItem('hey-claude', JSON.stringify({ on: true, ran: true, fresh: false, later: true })), 1"); await cdp('Page.reload'); await wait(700);
   if (!await until('', () => js("typeof __lab === 'undefined' && document.readyState === 'complete' && !!document.getElementById('power')?.onclick").catch(() => false), 20000, 150)) throw new Cannot('the page did not start over'); await hook(); await up(); };
 const up = async () => { if (!await until('', () => js("/ready: /.test(__lab.diary.join('\\n'))"), 60000, 200)) throw new Cannot('the Windows part of the app did not start: ' + (await js("__lab.diary.join(' / ')"))); if (!await until('', async () => await state() === 'Listening', 60000, 200)) throw new Cannot('the app does not listen: ' + await state()); await wait(300); };
-const wake = async () => { const t = Date.now(); await js('__lab.wake(true, .99, .99), 1'); return t; };
+const wake = async () => { last = null; const t = Date.now(); await js('__lab.wake(true, .99, .99), 1'); return t; };
 
 // ---- the stand-in ----
 const post = async (p, body) => { const r = await fetch('http://127.0.0.1:8797' + p, { method: 'POST', body, signal: AbortSignal.timeout(60000) }).catch(e => { throw new Cannot('the stand-in does not answer: ' + e.message); }); return r.text(); };
@@ -212,6 +212,7 @@ const top = (sit, how) => async () => {
   } finally { await tool('pace 40'); await tool('aside second').catch(() => {}); }
 };
 for (const [sit, how] of [['partly covered', 'bar+talk'], ['mostly covered', 'bar+talk'], ['fully covered', 'bar+talk'], ['fully covered', 'bar+type'], ['maximized behind', 'bar+talk'], ['minimized', 'bar+talk'], ['minimized', 'bar+type'], ['in the tray', 'bar+talk'], ['fully covered', 'quiet+talk']]) check(`t1 Claude ${sit}, ${how}, all as before`, 5, top(sit, how));
+for (const how of ['bar+type', 'bar+talk']) for (let i = 1; i <= 6; i++) check(`r${i} Claude fully covered, ${how}, again`, 0, async () => { const n = +(await tool('torn')); const r = await top('fully covered', how)(); r.saw += `; the watcher threw away ${+(await tool('torn')) - n} mixed samples`; return r; });   // only by name, for things that are a matter of timing
 check('t2 clicks and keys reach the window under it', 5, async () => {
   await choose('bar', false, true); await stack('minimized', [700, 200, 1190, 520]); const a = await talkStart(), s = await now(), lies = shown({ ...s.claude, alpha: 255 }) && s.claude.alpha === 0; const [x, y, had] = (await tool('button')).split(' ').map(Number), hits = []; const said = speak(words('tell me one thing')).catch(e => e);
   for (let i = 0; i < 3; i++) { hits.push(await tool(`click ${x} ${y}`)); await wait(350); } const got = +(await tool('button')).split(' ')[2] - had; await clickNormal(); await tool('keys typed below'); await wait(300); const text = await tool('text'), task = await tool('at 900 1065'); await said; await wait(2300); await talkEnd(a.t); await tool('aside second');
