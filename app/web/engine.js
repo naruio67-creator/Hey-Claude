@@ -141,29 +141,40 @@ class Words {
     const make = b => ort.InferenceSession.create(new Uint8Array(open64(new TextEncoder().encode(b).buffer)), { executionProviders: ['wasm'] });
     this.d = await make(j.decoder); this.j = await make(j.joiner); this.t = j.tokens; this.ctx = new Map(); this.clear();
   }
-  clear() { this.beam = [{ t: [], p: 0 }]; this.said = ''; }
+  clear() { this.beam = [{ t: [], w: [], p: 0 }]; this.said = ''; this.n = 0; }   // t: the pieces of words, w: when each one came, in rows of 0.04 s
   async context(a, b) {
     const k = a * 500 + b; let v = this.ctx.get(k);
     if (!v) { v = (await this.d.run({ y: new ort.Tensor('int64', BigInt64Array.from([BigInt(a), BigInt(b)]), [1, 2]) })).decoder_out.data.slice(); this.ctx.set(k, v); if (this.ctx.size > 4000) this.ctx.clear(); }
     return v;
   }
   async step(row) { // keeps the four likeliest sentences so far
-    const B = this.beam, n = B.length, e = new Float32Array(n * 320), d = new Float32Array(n * 320);
+    this.n++; const B = this.beam, n = B.length, e = new Float32Array(n * 320), d = new Float32Array(n * 320);
     for (let i = 0; i < n; i++) { const t = B[i].t; e.set(row, i * 320); d.set(await this.context(t.at(-2) ?? 0, t.at(-1) ?? 0), i * 320); }
     const z = (await this.j.run({ encoder_out: new ort.Tensor('float32', e, [n, 320]), decoder_out: new ort.Tensor('float32', d, [n, 320]) })).logit.data, all = new Map();
     for (let i = 0; i < n; i++) {
       let hi = -1e9, sum = 0; for (let k = 0; k < 500; k++) hi = Math.max(hi, z[i * 500 + k]); for (let k = 0; k < 500; k++) sum += Math.exp(z[i * 500 + k] - hi); const norm = hi + Math.log(sum);
       const best = []; for (let k = 0; k < 500; k++) { const v = z[i * 500 + k] - norm; if (best.length < 4 || v > best[3][0]) { best.push([v, k]); best.sort((a, b) => b[0] - a[0]); best.length = Math.min(4, best.length); } }
-      for (const [v, k] of best) { const t = k === 0 || k === 2 ? B[i].t : [...B[i].t, k], id = t.join(), p = B[i].p + v, was = all.get(id); if (was) { const m = Math.max(was.p, p); was.p = m + Math.log(Math.exp(was.p - m) + Math.exp(p - m)); } else all.set(id, { t, p }); }
+      for (const [v, k] of best) { const same = k === 0 || k === 2, t = same ? B[i].t : [...B[i].t, k], w = same ? B[i].w : [...B[i].w, this.n], id = t.join(), p = B[i].p + v, was = all.get(id); if (was) { const m = Math.max(was.p, p); was.p = m + Math.log(Math.exp(was.p - m) + Math.exp(p - m)); } else all.set(id, { t, w, p }); }
     }
     this.beam = [...all.values()].sort((a, b) => b.p - a.p).slice(0, 4);
-    return this.beam[0].t.map(k => this.t[k]).join('').replace(/\u2581/g, ' ').trim().toLowerCase().replace(/\bi\b/g, 'I').replace(/\bhay ?(?=cl)/g, 'hey ').replace(/\b(claud|clod|clot|clo)\b/g, 'Claude').replace(/\b(hey|up|thanks|okay|hi) (cloud|club|cla)\b/g, '$1 Claude');
+    return this.text(this.beam[0].t);
+  }
+  // Only what came after "Hey Claude". mark: the row in which the phrase was sure. The phrase itself is written down in many ways, so its end is found by its name if that is there, and by the clock if not.
+  after(mark) {
+    const { t, w } = this.beam[0], starts = []; t.forEach((k, i) => { if (!i || this.t[k].startsWith('\u2581')) starts.push(i); });
+    let from = starts.find(i => w[i] > mark + 1) ?? t.length;
+    for (const i of starts) { if (w[i] > mark + 7) break; const end = starts[starts.indexOf(i) + 1] ?? t.length; if (/^(claude|cloud|clouds|clawed|clod|clog|clock|claw|close|clothes|clyde|club|glad|laude|lord|quad)('s)?$/.test(this.text(t.slice(i, end)).toLowerCase())) from = end; }
+    return this.text(t.slice(from));
+  }
+  text(t) {
+    return t.map(k => this.t[k]).join('').replace(/\u2581/g, ' ').trim().toLowerCase().replace(/\bi\b/g, 'I').replace(/\bhay ?(?=cl)/g, 'hey ').replace(/\b(claud|clod|clot|clo)\b/g, 'Claude').replace(/\b(hey|up|thanks|okay|hi) (cloud|club|cla)\b/g, '$1 Claude');
   }
 }
 
 // ---- putting it together ----
 const mel = new Mel(), enc = new Encoder(), who = new Voice(), words = new Words(); let writing = false, guess = '', phrase, head, resample = null, owner = null, learning = false, past = [];
 let frames = [], busy = false, seen = true, bar = 0.7, streak = 0, rest = 0, best = 0, floor = null, calm = 0, ticks = 0;
+let tail = [], sinceWake = 0, first = false, replay = false, mark = 0;   // the last two seconds, kept so that words right behind "Hey Claude" are not lost
 let armed = true, low = 0, since = 99, near = 0, nearAt = 0, quietRows = 0, lateAt = 0, voiceBar = 0.38;
 
 async function work() {
@@ -177,7 +188,11 @@ async function work() {
       const out = await enc.run(part), n = head.inputs;
       for (let r = 0; r * n < out.length; r++) {
         const row = out.subarray(r * n, r * n + n), z = phrase.step(row);
-        if (writing) { guess = await words.step(row); armed = false; low = 0; near = 0; continue; }
+        if (writing) {
+          if (replay) { replay = false; mark = Math.max(0, tail.length - sinceWake); for (const old of tail.splice(0)) guess = await words.step(old); }
+          guess = await words.step(row); if (first) guess = words.after(mark); armed = false; low = 0; near = 0; continue;
+        }
+        tail.push(row.slice()); if (tail.length > 50) tail.shift(); sinceWake++;
         // One "Hey Claude", one wake: it listens again as soon as the phrase has faded, not after a fixed pause, so saying it again right away counts.
         since++; low = z < 0.2 ? low + 1 : 0; if (!armed && low >= 4 && since >= 9) { armed = true; best = 0; near = 0; }
         if (rest > 0) { rest--; continue; }
@@ -188,7 +203,7 @@ async function work() {
           if (quietRows > 12) { if (near > Math.max(0.12, bar * 0.45) && Date.now() - nearAt > 3000) { nearAt = Date.now(); self.postMessage({ type: 'near', score: near }); } near = 0; }
           continue;
         }
-        streak = 0; armed = false; low = 0; since = 0; near = 0; if (learning) rest = 20; let same = null;
+        streak = 0; armed = false; low = 0; since = 0; near = 0; sinceWake = 0; if (learning) rest = 20; let same = null;
         if (learning || owner) { const all = past.concat(part), end = past.length + Math.min(45, 4 * r + 17), v = await who.print(all.slice(Math.max(0, end - 115), end)); if (learning) { self.postMessage({ type: 'learned', v }); continue; } same = alike(v, owner); }
         self.postMessage(same !== null && same < voiceBar ? { type: 'other', same, score: best } : { type: 'wake', score: best, same });
       }
@@ -199,7 +214,11 @@ async function work() {
   busy = false;
 }
 
+// The last seconds of sound, only in memory: for the careful ears, when Claude could not hear you yet. Thrown away as soon as it is not needed.
+let heard = [], from = 0, seen10 = 0;
+const lately = () => { const a = heard.slice(Math.max(0, heard.length - (seen10 - from))); let n = 0; for (const c of a) n += c.length; const o = new Float32Array(n); n = 0; for (const c of a) { o.set(c, n); n += c.length; } return o; };
 function sound(x) { // 0.1 s of 16 kHz sound, -1 to 1
+  heard.push(x); seen10++; if (heard.length > (writing ? 400 : 30)) heard.shift();
   if (seen || writing) { let e = 0; for (const v of x) e += v * v; const db = 10 * Math.log10(e / x.length + 1e-9); self.postMessage({ type: 'level', v: Math.min(1, Math.max(0, (db + 55) / 38)) }); }
   else if (++ticks % 30 === 0) self.postMessage({ type: 'alive' });
   let hi = -99, lo = 99;
@@ -233,7 +252,8 @@ self.onmessage = ({ data: m }) => {
   else if (m.type === 'fresh') { frames = []; past = []; mel.left = null; floor = null; calm = 0; streak = 0; armed = true; low = 0; }
   else if (m.type === 'ease') { bar = head.bars[m.ease]; voiceBar = head.voiceBars ? head.voiceBars[m.ease] : head.voiceBar; }
   else if (m.type === 'seen') seen = m.seen;
-  else if (m.type === 'write') { if (writing === m.on) return; writing = m.on; guess = ''; words.clear(); streak = 0; best = 0; }
+  else if (m.type === 'write') { if (writing === m.on) return; writing = m.on; first = replay = !!m.first; if (!m.on || !first) tail = []; if (m.on) from = seen10 - (first ? 22 : 5); else heard = heard.slice(-30); guess = ''; words.clear(); streak = 0; best = 0; }
+  else if (m.type === 'sound') { const x = lately(); self.postMessage({ type: 'sound', id: m.id, x }, [x.buffer]); }
   else if (m.type === 'learn') { learning = m.on; rest = 0; }
   else if (m.type === 'owner') owner = m.v ? unit(Float32Array.from(m.v)) : null;
 };

@@ -11,10 +11,11 @@ Say "Hey Claude" and talk or type to Claude from anywhere on the PC. This page i
 5. When a conversation ends, the person is back in the window they were in.
 6. Three ways to show (Pop-up, Background, Full Claude) and two ways to use it (Talk, Type).
 7. "New chat each time" off: every mode goes on in the last Hey Claude chat. On: every wake starts a new one, which then is the last one.
-8. It hangs up when told to, or after a quiet moment. The typing pop-up closes 30 seconds after the last key press, empty or half written, never while an answer is on the way. Claude's microphone is never left on out of sight.
-9. When Claude's usage runs out it stays quiet until it is back.
-10. As easy as a phone, in dark and light. Purple, few things on each screen, short plain words. Show the owner a picture before changing the look.
-11. An update goes out only after the owner says OK.
+8. It hangs up when told to, or after a quiet moment. The typing pop-up closes some seconds after the last key press (15, or what the owner sets), empty or half written, never while an answer is on the way. Claude's microphone is never left on out of sight.
+9. Nothing is ever said twice: "Hey Claude, what's the weather?" in one breath works, and so does waiting for the chime.
+10. When Claude's usage runs out it stays quiet until it is back.
+11. As easy as a phone, in dark and light. Purple, few things on each screen, short plain words. Show the owner a picture before changing the look.
+12. An update goes out only after the owner says OK.
 
 ## How it is put together
 
@@ -24,6 +25,7 @@ Say "Hey Claude" and talk or type to Claude from anywhere on the PC. This page i
 | `app/main.js` | The window, the icon by the clock, the shortcut, starting with Windows, and the helper |
 | `app/updater.js` | The only part that goes online: reads `updates/latest.json` here and fetches the files that changed, each checked by its fingerprint |
 | `app/web/` | The page: listening (`engine.js`, on the PC itself), the screens (`index.html`, `app.js`), `desk.js` (what the page may ask of Windows), `update.js` |
+| `app/web/ears.js` | The careful ears: a small speech model that writes down properly what was said before Claude could hear, or what Claude missed. Loaded at the wake, closed after ten minutes without a talk |
 | `app/helper.ps1` | Runs in Windows PowerShell 5.1 and works Claude's window through Windows UI Automation. Holds two C# parts: `Hc` (windows and keyboard) and `Bar` (paints the pop-up). C# 5 only, plain ASCII only |
 | `build/` | Packs the app and makes the setup file. The version number comes from `app/package.json` |
 | `lab/` | The glitch test: a stand-in for the Claude app, a watcher that writes down every 40 ms where all windows are, and about 50 checks. Runs on GitHub's real Windows machines |
@@ -35,6 +37,7 @@ Things that are easy to get wrong:
 - While the helper works Claude's window, that window is see-through and lies on top of everything. It must not be covered: a covered Chromium window stops updating, and the helper then never sees that voice mode started or that an answer came.
 - Pressing a button or filling a box through UI Automation brings Claude's window to the front for about 0.1 seconds. `Hold-Back` gives the front back.
 - A PowerShell function sees the variables of whoever called it. A helper function such as `Now` must read `$script:` names that nobody else uses.
+- Claude's microphone button shows right after the press, but Claude hears nothing until its Stop button and "Listening" are there, 0.3 to 3 seconds later. Never say "ok" (the go-ahead chime) before that. If someone is talking already at that moment, Claude's microphone is switched off until the sentence is over, and the app types the whole sentence (`Pass-On`).
 - Two chimes: a soft low one when "Hey Claude" was heard, the bright rising one when Claude can hear you. Each is written in the report. A new `AudioContext` for each chime, because an old one can go silent when another program opens the microphone.
 - `GetAsyncKeyState` makes virus scanners nervous. Do not use it.
 - The page may not reach the internet at all. Keep it that way.

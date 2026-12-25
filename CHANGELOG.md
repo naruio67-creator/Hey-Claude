@@ -2,6 +2,23 @@
 
 Everything that changed in Hey Claude for Windows, newest first. Installed copies update themselves; you can also press **Settings, Updates, Check now**.
 
+## 4.2 (2026-12-24)
+
+**New**
+- **Say it all in one go.** "Hey Claude, what's the weather tomorrow?" now works, in Pop-up, Background and Full Claude. The app listens along from the first word. What you say before Claude can hear you, it writes down itself and passes on to Claude, so you never say it twice.
+- **You choose when the typing pop-up closes.** Settings, Chats, **Close the typing pop-up after**: 5 to 60 seconds after your last key press, or never. It was 30 seconds, and starts at 15 now.
+
+**Fixed**
+- **You had to say it twice.** The go-ahead chime came as soon as Claude's microphone button showed, but Claude only hears you a moment later, once it says "Listening". Your first words fell into that gap. The chime now waits until Claude really listens.
+- If Claude still misses something you said, the app notices and passes on what it heard itself.
+- If voice mode goes off again right after it was started, the app starts it once more by itself.
+
+**Good to know**
+- The new "careful ears" are a small speech model (Moonshine, about 45 MB). It runs on your PC, only while you talk to Claude, and nothing is saved or sent. That makes this update larger than the others.
+
+**For the report**
+- How long Claude took to listen, and whether something was passed on. Never the words themselves.
+
 ## 4.1 (2026-12-24)
 
 **New**
@@ -12,7 +29,7 @@ Everything that changed in Hey Claude for Windows, newest first. Installed copie
 
 **Fixed**
 - The typing pop-up stayed open for ever with half a sentence in it, or when nothing was typed at all. It now closes 30 seconds after your last key press, and a thin line shows when it is about to. It never closes while an answer is on the way.
-- The go-ahead chime could be missing or too quiet the second time you said "Hey Claude", so it seemed you had to say it twice. It is now played in a new way each time, with a second way to play it if the first one fails.
+- The go-ahead chime is played in a new way each time, with a second way to play it if the first one fails. This was meant to end "I have to say it twice", but the real cause was another one. See 4.2.
 
 **For the report**
 - Every chime is written down, with whether it really played.
