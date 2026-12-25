@@ -1,1 +1,1 @@
-{ "name": "hey-claude", "productName": "Hey Claude", "version": "4.0.0", "description": "Say \"Hey Claude\" and talk to Claude from anywhere on your PC", "author": "Rad", "main": "boot.js" }
+{ "name": "hey-claude", "productName": "Hey Claude", "version": "4.1.0", "description": "Say \"Hey Claude\" and talk to Claude from anywhere on your PC", "author": "Rad", "main": "boot.js" }

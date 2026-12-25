@@ -1,0 +1,55 @@
+# Change log
+
+Everything that changed in Hey Claude for Windows, newest first. Installed copies update themselves; you can also press **Settings, Updates, Check now**.
+
+## 4.1 (2026-12-24)
+
+**New**
+- **Chimes you cannot mix up.** A soft low note means it heard "Hey Claude". The bright rising chime means Claude can hear you, so go ahead. The go-ahead chime is about twice as loud as before, and the app asks Windows not to turn it down while Claude uses the microphone.
+- **The same chimes in every mode.** In Full Claude the go-ahead chime now also waits until Claude is really listening.
+- **A falling chime in Background** when Claude could not be started. Before, nothing told you.
+- **Ctrl+A in the typing pop-up** selects everything you typed. Delete, Backspace or typing over it clears it. Ctrl+C and Ctrl+X work on the selection.
+
+**Fixed**
+- The typing pop-up stayed open for ever with half a sentence in it, or when nothing was typed at all. It now closes 30 seconds after your last key press, and a thin line shows when it is about to. It never closes while an answer is on the way.
+- The go-ahead chime could be missing or too quiet the second time you said "Hey Claude", so it seemed you had to say it twice. It is now played in a new way each time, with a second way to play it if the first one fails.
+
+**For the report**
+- Every chime is written down, with whether it really played.
+
+## 4.0 (2026-12-24)
+
+**A new, simpler look**
+- The same purple, a bit lighter, in dark, light, or the same as Windows.
+- **Three tabs** instead of five: Home, Answers, Settings. The switch **Simple menu** under Settings, Look brings back all five.
+- **Home** shows only the big button, what the app is doing, and your two choices: how it shows, and talk or type.
+- **Settings** is a short list. Each line shows how it is set now and opens its own small page: Look, Chats, Voice, Pop-up, This PC, Updates, Help.
+- A new purple icon for the app, the icon by the clock and the setup file.
+
+**Fixed**
+- Talking or typing failed while another window filled the whole screen, because Claude's covered window stood still.
+- In rare cases the keyboard stayed with Claude after a conversation, instead of going back to the window you were in.
+- If the part that works Claude's window is cut off in the middle, Claude's window is put back the way it was, without coming to the front.
+
+## 3.3 (2026-12-24)
+
+**Fixed**
+- **The Hey Claude window no longer jumps up by itself** when you say "Hey Claude" after closing it.
+- **One chat for every mode.** With New chat each time off, Pop-up, Background and Full Claude, talking and typing, all go on in your last Hey Claude chat. That also holds when you close the pop-up right after sending, and when Claude shows another chat in between.
+- Saying "Hey Claude" while the typing pop-up is open empties the box and stays in the same chat.
+- Background and Full Claude did not start any more after the pop-up was closed with its X.
+- If Claude's window is open where you can see it, for example on a second monitor, it stays there.
+- Claude's window no longer flashes up when it was closed to the clock.
+- When you moved to another window during a conversation, you stay in that one afterwards.
+
+**For the report**
+- Why the window opened, hid or closed, which chat was used, and how the app got there.
+
+## 3.2 (2026-12-24)
+
+**New**
+- Hey Claude is its own Windows program, with a setup file. It needs no administrator rights.
+- It updates itself from this page. Every file is checked before it is used, and a broken update is set aside.
+- Dark and light mode.
+- When Claude's usage runs out, it stays quiet until it is back.
+- If it ever stops without being asked, it starts again by itself, out of sight.

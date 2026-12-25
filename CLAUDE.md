@@ -11,7 +11,7 @@ Say "Hey Claude" and talk or type to Claude from anywhere on the PC. This page i
 5. When a conversation ends, the person is back in the window they were in.
 6. Three ways to show (Pop-up, Background, Full Claude) and two ways to use it (Talk, Type).
 7. "New chat each time" off: every mode goes on in the last Hey Claude chat. On: every wake starts a new one, which then is the last one.
-8. It hangs up when told to, or after a quiet moment, never while someone is typing. Claude's microphone is never left on out of sight.
+8. It hangs up when told to, or after a quiet moment. The typing pop-up closes 30 seconds after the last key press, empty or half written, never while an answer is on the way. Claude's microphone is never left on out of sight.
 9. When Claude's usage runs out it stays quiet until it is back.
 10. As easy as a phone, in dark and light. Purple, few things on each screen, short plain words. Show the owner a picture before changing the look.
 11. An update goes out only after the owner says OK.
@@ -35,6 +35,7 @@ Things that are easy to get wrong:
 - While the helper works Claude's window, that window is see-through and lies on top of everything. It must not be covered: a covered Chromium window stops updating, and the helper then never sees that voice mode started or that an answer came.
 - Pressing a button or filling a box through UI Automation brings Claude's window to the front for about 0.1 seconds. `Hold-Back` gives the front back.
 - A PowerShell function sees the variables of whoever called it. A helper function such as `Now` must read `$script:` names that nobody else uses.
+- Two chimes: a soft low one when "Hey Claude" was heard, the bright rising one when Claude can hear you. Each is written in the report. A new `AudioContext` for each chime, because an old one can go silent when another program opens the microphone.
 - `GetAsyncKeyState` makes virus scanners nervous. Do not use it.
 - The page may not reach the internet at all. Keep it that way.
 - No personal details, email addresses or voice samples in this project. It is public.

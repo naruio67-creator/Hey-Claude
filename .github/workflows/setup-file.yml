@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['build/**', '.github/workflows/setup-file.yml']
+    paths: ['app/**', 'build/**', '.github/workflows/setup-file.yml']
 permissions:
   contents: read
 jobs:
