@@ -406,26 +406,26 @@ public static class Bar {
       Bitmap bmp = new Bitmap((int)Math.Ceiling(w), (int)Math.Ceiling(h), PixelFormat.Format32bppPArgb);
       using (Graphics g = Graphics.FromImage(bmp)) {
         g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAlias; g.Clear(Color.Transparent);
-        using (GraphicsPath p = Round(new RectangleF(.5f * k, .5f * k, w - 1 * k, h - 1 * k), 28 * k)) using (SolidBrush back = new SolidBrush(Color.FromArgb((int)(255 * see), Tone(0x1E1224, 0xFDFAFE)))) using (Pen edge = new Pen(Tone(0x543E5E, 0xCDBBD5), k)) { g.FillPath(back, p); g.DrawPath(edge, p); }
+        using (GraphicsPath p = Round(new RectangleF(.5f * k, .5f * k, w - 1 * k, h - 1 * k), 28 * k)) using (SolidBrush back = new SolidBrush(Color.FromArgb((int)(255 * see), Tone(0x2C1C42, 0xFDFAFE)))) using (Pen edge = new Pen(Tone(0x6D5489, 0xCDBBD5), k)) { g.FillPath(back, p); g.DrawPath(edge, p); }
         // three sound bars: they follow your voice while it listens and Claude's voice while it answers, and ripple while Claude thinks
-        Color rose = Tone(0xFF8FA3, 0xC93A5E); bool still = Typing(state) || state == "note" || state == "over" || state == "place";
+        Color rose = Tone(0xCDA3F5, 0x7A3FA8); bool still = Typing(state) || state == "note" || state == "over" || state == "place";
         for (int i = 0; i < 3; i++) {
           double beat = .5 + .5 * Math.Sin(v.Time * (state == "listen" ? 2.2 : 5.5) - i * .9); float loud = v.Level * (i == 1 ? 1.7f : 1f);
           float full = i == 1 ? 12 * k : 26 * k, e = still ? .5f : state == "listen" ? .45f + .1f * (float)beat + .5f * loud : state == "answer" && v.Level > .02f ? .35f + .15f * (float)beat + .6f * loud : .35f + .6f * (float)beat, bh = Math.Max(6 * k, full * Math.Min(1.5f, e));
           using (GraphicsPath p = Round(new RectangleF(22 * k + i * 8 * k, 30 * k - bh / 2, 5 * k, bh), 5 * k)) using (SolidBrush s = new SolidBrush(rose)) g.FillPath(s, p);
         }
         if (state == "type" && v.Time % 1.06 < .56) { string last = v.You.Length > 0 && a.Count > 0 ? a[a.Count - 1] : ""; float cx = leftPad + (last.Length > 0 ? m.MeasureString(last, f, 100000, sf).Width + 2 * k : -3 * k), cy0 = 30 * k + (a.Count - 1) * lh; using (Pen p = new Pen(rose, 1.8f * k)) g.DrawLine(p, cx, cy0 - 11 * k, cx, cy0 + 10 * k); }
-        float y = 30 * k - 11.5f * k; Color ink = state == "ask" || state == "note" ? Tone(0xFFFFFF, 0x2A1833) : v.You.Length == 0 ? Tone(0xC4B2CD, 0x6B5676) : v.Guess ? Tone(0xB2A0BC, 0x75607F) : Tone(0xFFFFFF, 0x2A1833);
+        float y = 30 * k - 11.5f * k; Color ink = state == "ask" || state == "note" ? Tone(0xFFFFFF, 0x2A1833) : v.You.Length == 0 ? Tone(0xD2C2E2, 0x6B5676) : v.Guess ? Tone(0xC6B5D8, 0x75607F) : Tone(0xFFFFFF, 0x2A1833);
         using (SolidBrush s = new SolidBrush(ink)) foreach (string l in a) { g.DrawString(l, f, s, leftPad, y, sf); y += lh; }
         if (b.Count > 0) {
-          y += 5 * k; using (Pen p = new Pen(Tone(0x46324F, 0xE0D2E6), k)) g.DrawLine(p, leftPad, y, w - pad, y); y += 9 * k;
+          y += 5 * k; using (Pen p = new Pen(Tone(0x573F72, 0xE0D2E6), k)) g.DrawLine(p, leftPad, y, w - pad, y); y += 9 * k;
           using (SolidBrush s = new SolidBrush(Tone(0xEBE0F0, 0x3B2646))) foreach (string l in b) { g.DrawString(l, f, s, leftPad, y, sf); y += lh; }
         }
-        if (low.Length > 0) using (SolidBrush s = new SolidBrush(Tone(0xB2A0BC, 0x75607F))) g.DrawString(low, low == "Thinking" ? f : small, s, leftPad, y + (low == "Thinking" ? 0 : 2 * k), sf);
+        if (low.Length > 0) using (SolidBrush s = new SolidBrush(Tone(0xC6B5D8, 0x75607F))) g.DrawString(low, low == "Thinking" ? f : small, s, leftPad, y + (low == "Thinking" ? 0 : 2 * k), sf);
         // a thin line that runs out just before it closes
         if (v.Left >= 0 && v.Left < 1) using (Pen p = new Pen(Color.FromArgb(170, rose), 2 * k)) { p.StartCap = p.EndCap = LineCap.Round; float len = (w - leftPad - pad) * v.Left; if (len > 1) g.DrawLine(p, leftPad, h - 6 * k, leftPad + len, h - 6 * k); }
         // open the full window, and stop
-        float cy = 30 * k, r = 5.5f * k; using (Pen p = new Pen(Tone(0xCDBCD6, 0x5A4665), 1.8f * k)) {
+        float cy = 30 * k, r = 5.5f * k; using (Pen p = new Pen(Tone(0xD8C9E6, 0x5A4665), 1.8f * k)) {
           p.StartCap = p.EndCap = LineCap.Round; float cx = w - 30 * k; g.DrawLine(p, cx - r, cy - r, cx + r, cy + r); g.DrawLine(p, cx + r, cy - r, cx - r, cy + r);
           if (state != "place" && state != "note") { cx = w - 64 * k; r = 6 * k; g.DrawLine(p, cx - r, cy + r, cx + r, cy - r); g.DrawLines(p, new PointF[] { new PointF(cx, cy - r), new PointF(cx + r, cy - r), new PointF(cx + r, cy) }); }
         }
