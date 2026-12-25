@@ -1,0 +1,940 @@
+# Sentences for the question "how much do I have left?", which the app answers itself (Asks-Left in app/helper.ps1).
+# Run: pwsh lab/asks-left.ps1
+# Two marks in front of each group: does it count as the first sentence after "Hey Claude", and in the middle of a talk? In the middle a wrong yes hangs up on you, so there it has to name Claude's usage.
+
+== yes yes
+how much usage do I have left
+How much usage do I have left?
+how much usage is left
+how much usage left
+how much usage have I got left
+how much usage do I still have left
+how much more usage do I have left
+how much usage I have left
+how much usage I got left
+how much of my usage is left
+how much of my usage do I have left
+how much of my weekly usage is left
+how much of my weekly usage do I have left
+how much of my session usage is left
+how much weekly usage do I have left
+how much session usage do I have left
+how much Claude usage do I have left
+How much Claude do I have left?
+how much Claude is left
+how much Claude do I have left today
+how much Claude do I have left this week
+how much Claude time do I have left
+how much usage do I have left for today
+how much usage do I have left for this week
+how much usage do I have left this session
+how much usage do I have left in this session
+how much usage do I have left for the week
+how much usage do I have left before it resets
+how much usage do I have left until it resets
+how much usage is left until the reset
+how much usage do I have left right now
+how much usage do I have left please
+how much usage do I have left man
+Hey man, how much usage do I have left?
+can you tell me how much usage I have left
+Could you tell me how much usage I have left, please?
+can you tell me how much Claude I have left
+tell me how much usage I have left
+do you know how much usage I have left
+I want to know how much usage I have left
+let me know how much usage I've got left
+please tell me how much usage is left
+can you check how much usage I have left
+show me how much usage I have left
+how much do I have left on Claude
+how much do I have left on my Claude plan
+how much is left on my Claude plan
+how much do I have left of my usage
+what's my Claude usage
+What's my Claude usage looking like?
+check my Claude usage
+can you check my Claude usage
+show me my Claude usage
+show my Claude limits
+how's my Claude usage
+how is my Claude usage looking
+what's my Claude limit
+what's my Claude limit at
+what's my usage limit
+what are my usage limits
+check my usage limit
+check my usage limits
+show me my usage limits
+when does my usage reset
+When does my Claude usage reset?
+when do my usage limits reset
+when does my Claude limit reset
+when does my weekly usage reset
+when will my usage reset
+can you tell me when my usage resets
+tell me when my Claude usage resets
+how long until my usage resets
+how long till my usage resets
+how long before my Claude usage resets
+am I running low on usage
+am I running low on Claude
+am I getting low on usage
+am I running low on Claude usage
+am I almost out of usage
+am I out of usage
+am I running out of usage
+do I have any usage left
+do I still have usage left
+do I have enough usage left
+do I have much usage left
+is there any usage left
+have I got any usage left
+what's left of my usage
+what's left of my Claude usage
+what's my remaining usage
+how much remaining usage do I have
+what percent of my usage is left
+what percentage of my usage do I have left
+how many percent of my usage is left
+how much Claude have I used today
+how much Claude did I use this week
+how much of my Claude usage have I used
+how close am I to my usage limit
+am I close to my usage limit
+did I hit my usage limit
+have I hit my usage limit
+how far am I from my usage limit
+how much usage do I have left and when does it reset
+How much usage do I have left, and when does it reset?
+how much of my Claude usage is left for this week
+
+when do I get more usage
+when do I get my usage back
+when is my usage back
+does my usage reset today
+how much usage left do I have
+how much is my Claude usage
+do I still have usage
+do I have enough usage for today
+any usage left
+is my usage almost done
+did I use all my usage
+have I used up my usage
+how much time until my usage resets
+what does my usage meter say
+check my usage meter
+how much usage have I left
+am I about to hit my usage limit
+is there still usage left
+
+== yes no
+how much do I have left
+How much do I have left?
+How much do I have left.
+how much do I have left for today
+how much do I have left for the day
+how much do I have left for this week
+how much do I have left for the week
+how much do I have left this week
+how much do I have left today
+how much do I have left this session
+how much do I have left in this session
+how much do I have left in my session
+how much do I have left on my plan
+how much do I have left right now
+How much do I have left before it resets?
+how much do I have left until it resets
+how much do I have left till it resets
+how much do I have left before the reset
+how much do I have left man
+how much do I have left bro
+how much do I have left, my friend?
+how much do I have left buddy
+how much do I have left please
+Please, how much do I have left?
+how much do I have left, Claude?
+how much do I have left now
+how much do I have left then
+how much do I have left at the moment
+how much do I have left so far
+how much do I still have left
+how much do I still have
+how much do I have
+how much have I got left
+how much have I got
+how much do I got left
+how much I got left
+how much I have left
+how much do we have left
+how much do you have left
+how much is left
+How much is left?
+how much is still left
+how much is remaining
+how much is left for today
+how much is left for this week
+how much is left for the week
+how much is left this week
+how much is left in this session
+how much is left in my session
+how much is left on my plan
+how much is left until the reset
+how much is left before it resets
+how much left
+how much more do I have
+how much more do I have left
+how much time do I have left
+how much time is left
+how much time is left in this session
+how much session do I have left
+how much of my session is left
+how much of my session do I have left
+how much of my limit is left
+how much of my limit do I have left
+how much of my weekly limit is left
+how much of my weekly limit do I have left
+how much of my plan is left
+how much limit do I have left
+what do I have left
+what have I got left
+what's left
+What is left?
+what's still left
+what's remaining
+what's left in this session
+what's left of my session
+what's left of my limit
+how many messages do I have left
+how many tokens do I have left
+how many credits do I have left
+how many messages are left
+how much have I used
+how much have I used today
+how much have I used this week
+how much have I used so far
+how much have I used up
+how much did I use
+how much did I use today
+how much did I use this week
+how much of my limit have I used
+how much of my session have I used
+what's my usage
+What's my usage?
+what is my usage
+what's my usage today
+what's my usage this week
+what's my usage at
+what's my usage like
+what's my usage looking like
+what's my usage right now
+what's my usage for this week
+what my usage is
+tell me what my usage is
+how's my usage
+how's my usage looking
+how's my usage doing
+how is my usage
+how is my usage this week
+check my usage
+Check my usage, please.
+check the usage
+check usage
+can you check my usage
+could you check my usage please
+can you check my usage for this week
+show my usage
+show me my usage
+show me the usage
+show usage
+can you show me my usage
+give me my usage
+read me my usage
+tell me my usage
+can you tell me my usage
+look at my usage
+pull up my usage
+usage
+Usage?
+my usage
+usage please
+usage left
+usage status
+my usage please
+weekly usage
+session usage
+what's the usage
+what's the usage at
+what's my weekly usage
+what's my session usage
+what's my plan usage
+where's my usage at
+where am I at with my usage
+how am I doing on usage
+how am I doing with my usage
+how are we doing on usage
+what's my limit
+what are my limits
+check my limits
+check my limit
+show me my limits
+how are my limits
+how are my limits looking
+what's my weekly limit
+what's my session limit
+what's my five hour limit
+What's my 5-hour limit?
+how much is left on my five hour limit
+how much is left on my weekly limit
+my limits
+when does it reset
+When does it reset?
+when does it reset again
+when will it reset
+when's it reset
+when does my limit reset
+when do my limits reset
+when does my weekly limit reset
+when does my session reset
+when does the session reset
+when does my week reset
+when's the reset
+when is the reset
+when is my next reset
+what time does it reset
+what day does it reset
+how long until it resets
+how long till it resets
+how long before it resets
+how long until the reset
+how long until my limit resets
+can you tell me when it resets
+tell me when it resets
+do you know when it resets
+am I running low
+am I getting low
+am I low
+am I running out
+am I almost out
+am I about to run out
+am I close to my limit
+am I close to the limit
+am I near my limit
+am I at my limit
+did I hit my limit
+have I hit my limit
+how close am I to my limit
+how close am I to the limit
+how far am I from my limit
+do I have any left
+do I have enough left
+do I have much left
+do I have a lot left
+do I still have some left
+is there any left
+is there much left
+have I got any left
+what percent do I have left
+what percentage do I have left
+what percentage is left
+how many percent do I have left
+how much percent do I have left
+what percent am I at
+can you tell me how much I have left
+Can you tell me how much I have left?
+could you tell me how much I have left
+can you please tell me how much I have left
+can you tell me how much is left
+can you tell me how much I have left for this week
+can you tell me what I have left
+tell me how much I have left
+tell me how much is left
+tell me what's left
+just tell me how much I have left
+do you know how much I have left
+I want to know how much I have left
+I wanna know how much I have left
+I need to know how much I have left
+I'd like to know how much I have left
+let me know how much I have left
+can you check how much I have left
+check how much I have left
+check how much is left
+can you see how much I have left
+show me how much I have left
+show me how much is left
+hey how much do I have left
+yo how much do I have left
+yo man how much do I have left
+okay so how much do I have left
+Um, how much do I have left?
+uh how much do I have left
+so how much do I have left man
+quick question, how much do I have left
+wait, how much do I have left
+sorry, how much do I have left?
+by the way, how much do I have left
+Hi, how much do I have left?
+how much do I have left real quick
+how much do I have left and when does it reset
+How much do I have left, and when does it reset?
+how much is left and when does it reset
+what's my usage and when does it reset
+when does it reset and how much do I have left
+How much do I have left? When does it reset?
+how much do I have left today and this week
+how much do I have left for the session and for the week
+
+how much left do I have
+how much is my usage
+how much is my limit
+how much do I have left to use
+how much more can I use
+how much more can I use today
+how much can I still use
+how much have I left
+how much is used
+how much I have used
+tell me how much I have used
+how much weekly do I have left
+what's my weekly at
+how's my weekly looking
+how much is left on my weekly
+how much of my five hours is left
+when does my weekly reset
+when does my five hour reset
+does it reset today
+will it reset tonight
+did it reset
+when's my reset
+what day is my reset
+next reset
+how many hours until it resets
+how many days until it resets
+how much time until it resets
+how much time do I have until it resets
+when can I use you again
+when can I use Claude again
+is my limit almost up
+is my session almost done
+am I about to hit my limit
+will I hit my limit
+am I going to hit my limit
+did I use up my limit
+am I maxed out
+any left
+how much usage
+how much do I have left for the rest of the week
+how much do I have left for the rest of the day
+how much do I have left on my max plan
+how much do I have left with you
+how much is left until I hit my limit
+how many more messages can I send
+what's my meter at
+what does the meter say
+check my meter
+where do I stand with my usage
+what about my usage
+I was wondering how much I have left
+any idea how much I have left
+do you have any idea how much I have left
+hey there, how much do I have left
+Good morning Claude, how much do I have left?
+for this week, how much do I have left
+this week how much do I have left
+listen, how much do I have left
+Okay. How much do I have left? Thanks.
+How much have I used, and how much is left?
+
+== typed yes yes
+how much usage do i hav left
+how much usgae do i have left
+how much useage do i have left
+how much usage do i have lef
+how mcuh usage do i have left
+how much claude do i have letf
+whats my claude usage
+when dose my usage reset
+how much usage do i have left??
+how much usage do u have left
+am i runing low on usage
+chekc my claude usage
+
+== typed yes no
+how much do i hav left
+how mcuh do i have left
+hwo much do i have left
+how much do i have lef
+how much do i have letf
+how much do i ahve left
+how much do ihave left
+howmuch do i have left
+how much i have left??
+how mutch is left
+hw much is left
+whats left
+whats my usage
+whats my useage
+what my usage
+whats my limit
+wats my usage
+my usgae
+useage
+usege left
+when dose it reset
+when does it rest
+when does it resets
+how much is remaning
+how much is remaing
+am i runing low
+chekc my usage
+check my useage
+how much do i have left plz
+how much do i have left thx
+
+== no no
+how much pipe do I have left
+how much pipe is left
+how much copper do I have left
+how much copper pipe is left on the truck
+how much PEX is left on the roll
+how much pressure is left in the tank
+how much pressure do I have left
+how much slope do I have left
+how much slope is left to the main
+how much fall do I have left
+how much drop is left
+how much water is left in the tank
+how much is left in the tank
+how much is left in the bottle
+how much glue do I have left
+how much solder is left
+how much flux do I have left
+how much propane do I have left
+how much tape do I have left
+how much paint do I have left
+how much paint is left
+how much gas do I have left
+how much room is left behind the wall
+how much space do I have left
+how much space is left on my drive
+how much storage do I have left
+how much battery do I have left
+how much data do I have left
+how much data usage do I have left
+how much pipe have I used
+how much is left to drain
+how much of the pipe is left
+how much of the job is left
+how much of the week is left
+how much of the plan is left
+how much of the course is left
+how much time is left on the permit
+how much time do I have left before the inspection
+how much time do I have left for the exam
+how much time is left in the exam
+how much time is left in the game
+how much time is left until the exam
+how many fittings do I have left
+how many elbows are left
+how many feet do I have left
+how many feet are left on the roll
+how many jobs are left
+how many jobs do I have left today
+how many hours do I have left
+how many days are left
+how many days do I have left
+how many weeks are left till level three
+how many weeks do I have left
+how many questions are left
+how many questions do I have left on the exam
+how many modules do I have left
+how many sessions do I have left
+how many hours are left in the week
+how much is left on the invoice
+how much do I have left on the invoice
+how much do I have left to pay
+how much is left to pay
+how much is left on the balance
+how much do I have left on my card
+how much do I have left on my truck
+how much money do I have left
+how much money is left
+how much credit do I have left
+how much credit do I have left on my card
+how much do I have left in my account
+how much do I have left in the bank
+how much do I have left after taxes
+how much do I have left if I pay the invoice
+how much do I have left over
+how much is left over
+how much is left if I use ten feet
+how much is left after I cut it
+how much do I have left of the paint
+how much of the paint is left
+how much do I have left to study
+how much do I have left to do
+how much is left to do
+how much is left to study
+how much is left of level two
+how much do I have to pay
+how much do I have to charge
+how much do I have to cut off
+how much do I have to study for the exam
+how much do I have in the bank
+how much do I have on my card
+how much do I owe
+how much do I charge for a toilet
+how much is it
+how much is a water heater
+how much is Claude
+how much does Claude cost
+how much is Claude Pro
+how much is a Claude subscription
+how much is my plan
+how much is the plan
+how much Claude knows about plumbing
+how much usage is normal for a family
+how much usage is there on a commercial line
+how much usage does a toilet get
+how much water usage is normal
+how much water usage do we have left
+how much did I use on the last job
+how much have I used on the last job
+how much flux have I used
+how much water did I use
+how much water did I use this week
+how much gas have I used this week
+how much did I spend this week
+how much did I make this week
+how many fittings did I use
+what did I use
+what did I use last time
+what kind of solder did I use
+what's left to do
+What's left to do today?
+what's left on my list
+what's left on the list
+what do I have left to do
+what do we have left to do
+what do I have left to study
+what's left to buy
+what's left to pay
+what's left for the inspection
+what's left of the pipe
+what's left of the valve
+what's left to right
+what's on the left
+what's on my left
+what's to the left
+what's the left one
+what's left hand thread
+is gas left hand thread
+which one is on the left
+is it on the left or the right
+left or right
+left
+go left
+turn left
+turn left here
+take the left one
+how far left do I go
+how much do I turn it left
+to the left
+on the left
+I left my phone at home
+I left it in the truck
+he left
+who left
+when did he leave
+they left already
+she left me a message
+is anyone left
+who's left
+nobody left
+what's my limit on the card
+what's my limit on my card
+what's the limit on my card
+what's my credit limit
+what's my credit card limit
+what's my card limit
+what's my e-transfer limit
+what's my daily limit for transfers
+what's my withdrawal limit
+what's my borrowing limit
+what's my speed limit
+what's the speed limit
+what's the speed limit here
+what's the weight limit on my truck
+what's the towing limit
+what's the age limit
+what's the time limit on the exam
+what's the limit on trap arm length
+what's the limit for fixture units
+what's the limit of the function
+what is the limit as x goes to zero
+what are the limits of a check valve
+what are my limits on the visa
+what are the legal limits for lead
+what's the legal limit for lead in water
+raise my limit
+increase my credit limit
+can you raise my limit
+set a limit of twenty minutes
+check my email
+check my emails
+check my calendar
+check my messages
+check my balance
+check my invoices
+check my bank account
+check my spelling
+check the pressure
+check the usage of this valve
+check the weather
+show me my invoices
+show me my calendar
+show me the plan
+show me the left side
+show me the remaining steps
+show me how to use it
+show me how much pipe I need
+do I have any messages
+do I have any new messages
+do I have any messages left to answer
+do I have any emails
+do I have any appointments left
+do I have any appointments today
+do I have any invoices left
+do I have any questions left
+do I have enough pipe left
+do I have enough time left
+do I have enough credits to graduate
+do I have enough slope
+do I have time
+is there any milk left
+is there any paint left
+is there enough slope left
+is there enough pressure
+is there a limit
+how many messages do I have
+how many credits do I have
+how many credits do I need
+what's my water usage
+what's my hydro usage
+what's my power usage
+what's my data usage
+what's my electricity usage this week
+what's my CPU usage
+what's the memory usage
+what's the average water usage
+what's the average usage of a family of four
+what's the usage of this valve
+what's the correct usage of flux
+what's the peak usage in a house
+what's the weekly usage of a family of four
+check my data usage
+check my water usage
+show me my power usage
+how do I lower my water usage
+how do I reduce my usage
+how do I lower my usage
+usage of a backflow preventer
+usage of flux on copper
+usage of the word left
+my usage of commas
+what's my usage going to be next month
+what's my usage of the word like
+why is my usage so high
+why is the water usage so high
+does the limit matter
+am I running low on flux
+am I running low on gas
+am I running low on time
+am I running out of time
+am I low on oil
+am I out of milk
+am I getting low on copper
+am I running low on pressure
+am I running late
+is the pressure low
+is the pressure too low
+why is the pressure low
+why is my water pressure so low
+how low can I go
+how low does the temperature get
+low flow toilet
+what's a low water cutoff
+when does the breaker reset
+when does the thermostat reset
+when does it reset after a power outage
+when does the water softener reset
+when do they come back
+when does he come back
+when does my license renew
+when does my insurance renew
+when does my warranty end
+when does my class start again
+when does the session start
+when does my session with the tutor start
+when does the week start
+when does the store open
+when do I get paid
+when do I get more fittings
+when is the exam
+when is my next session
+when is my next appointment
+how long until the exam
+how long until dinner
+how long until it dries
+how long before I can turn the water on
+how long until my flight
+what time does it start
+what day is it
+how do I reset it
+how do I reset my password
+how do I reset the breaker
+reset
+reset the chat
+reset the timer
+reset my password
+can you reset it
+I need to reset the water heater
+what's the remaining balance
+what's the remaining balance on the invoice
+how much is the remaining balance
+how much is remaining on the contract
+what are the remaining steps
+read me the remaining questions
+what's the plan
+what's the plan for today
+what's my plan for this week
+what's my schedule this week
+what's next
+what's my name
+what percent is that
+what percent is the tax
+what percentage do I charge
+how many percent is thirteen dollars of a hundred
+how much is thirteen percent
+use the left one
+used pipe
+is it used
+have I used this before
+have I used the right fitting
+did I use the right size
+how close am I to the code requirement
+how close can I put it to the wall
+how far am I from the airport
+how far am I from home
+did I hit a pipe
+did I hit the gas line
+did I hit send
+am I allowed to do that
+can I use what's left
+can I use the rest of the pipe
+tell me how much pipe I need
+tell me how much it costs
+tell me how to use it
+tell me when it's done
+tell me when it's three o'clock
+tell me what's left in the fridge
+can you tell me how much paint I have left
+can you tell me how much time is left in the exam
+can you tell me how much is left on the invoice
+can you tell me when the store opens
+I want to know how much the job costs
+I have ten feet left
+I have two hours left
+I still have some left from yesterday
+I only have one left
+I have nothing left to do
+there is nothing left
+that's all I have left
+how much do I have left so I can finish the bathroom
+how much do I have left is what I asked about the paint
+how much usage do I have left was the question I asked before
+how much usage do I have left on my phone plan
+how much usage do I have left on my water bill
+my Claude usage was high yesterday so I waited
+I asked how much usage I have left and it told me
+write me a text about how much usage is left
+explain what a usage limit is
+what is a usage limit
+what does usage limit mean
+what does it mean when it resets
+how does the weekly limit work
+how do Claude limits work
+why do I have a usage limit
+tell me about Claude's usage limits
+
+what do I have left today
+what do I have left this week
+what's left for today
+what's left this week
+what are the Claude limits
+what is Claude's usage limit
+tell me what usage limits are
+do you know what usage limits are
+do you know what Claude's limits are
+what's left for Claude
+what's Claude
+what's Claude at
+what's my cloud storage
+how much cloud storage do I have left
+how do I check my usage
+where can I check my usage
+how do I see my Claude usage
+can I buy more usage
+how do I get more usage
+turn off the usage meter
+where is the water meter
+read the water meter
+check the gas meter
+move the usage meter to the left
+put the meter on the left screen
+how much is left and how much did the customer pay
+how much do I have left and how much pipe do I need
+how much pipe do I have left and when does it reset
+how much time do I have
+what time is it
+how much time do I need
+is it going to rain
+does it leak
+did it work
+how low is my water pressure
+is there any way to check my usage
+do I have any credits
+do I have any tokens
+am I out of flux
+have I used up the flux
+did I use all my pipe
+is my session tomorrow
+is my session over at five
+what's my session about
+how's my week looking
+how's my week
+how is my weekly schedule looking
+what's my weekly schedule
+what's my weekly income
+what about my invoice
+how much can I use on the threads
+how much flux can I use
+how much more pipe can I use
+how much is my invoice
+how much is my insurance
+how much is my rent
+how much left turn
+any questions left
+nothing left
+what's my limit and what's the interest
+check my usage and my email
+
+== yes no, but odd: a miss is fine
+where do I stand
+how much longer do I have
+when does it come back
+when do I get more
+what's the damage
+how much juice do I have left
+how much juice is left
