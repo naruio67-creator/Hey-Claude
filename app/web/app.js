@@ -203,7 +203,7 @@ const watchOut = () => { clearTimeout(outTimer); if (outUntil()) outTimer = setT
 const usedUp = ms => {
   if (ms ? Math.abs((set.out || 0) - ms) < 20000 : !set.out || set.outBy !== 'meter') return; set.out = ms; set.outBy = ms ? 'meter' : ''; keep(); note(ms ? 'the meter says Claude is used up until ' + outTime() : 'the meter says Claude is there again'); settle(); watchOut();
 };
-window.heyApp = { set, note, error, trouble, go, tell, keep, usedUp };
+window.heyApp = { set, note, error, trouble, go, tell, keep, usedUp, talking: () => talking || early || busyAt > 0 };
 
 const wake = async (byVoice, score, same, by) => {
   if (byVoice && outUntil() && !talking) { note('heard the phrase, but Claude is used up until ' + outTime()); $('last').textContent = 'Heard you at ' + clock() + ', but Claude is used up until ' + outTime() + '.'; if (window.meter?.on()) { woke = by || ''; write(true, true); early = true; openEars(); tell('only ' + set.show); } return; }   // one question still works then: how much is left

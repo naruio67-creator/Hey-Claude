@@ -45,8 +45,10 @@ static class Tool {
   [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr to, int x, int y, int w, int h, IntPtr from, int fx, int fy, uint how);
   static string Text(IntPtr h) { StringBuilder b = new StringBuilder(512); GetWindowText(h, b, 512); return b.ToString(); }
   static string Cls(IntPtr h) { StringBuilder b = new StringBuilder(256); GetClassName(h, b, 256); return b.ToString(); }
-  static readonly Dictionary<uint, string> procs = new Dictionary<uint, string>();
-  static string Proc(uint pid) { string n; lock (procs) { if (procs.TryGetValue(pid, out n)) return n; } try { n = Process.GetProcessById((int)pid).ProcessName; } catch { n = "?"; } lock (procs) procs[pid] = n; return n; }
+  static readonly Dictionary<string, string> procs = new Dictionary<string, string>();   // by number and birth: Windows gives the number of a program that has ended to a new one
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(int rights, bool pass, uint pid); [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr p, out long born, out long ended, out long kernel, out long user); [DllImport("kernel32.dll", EntryPoint = "CloseHandle")] static extern bool LetGo(IntPtr h);
+  static long Born(uint pid) { IntPtr h = OpenProcess(0x1000, false, pid); if (h == IntPtr.Zero) return 0; long b, e, k, u; bool ok = GetProcessTimes(h, out b, out e, out k, out u); LetGo(h); return ok ? b : 0; }
+  static string Proc(uint pid) { string n, id = pid + "/" + Born(pid); lock (procs) { if (procs.TryGetValue(id, out n)) return n; } try { n = Process.GetProcessById((int)pid).ProcessName; } catch { n = "?"; } lock (procs) procs[id] = n; return n; }
 
   [STAThread] static int Main(string[] a) {
     try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { }

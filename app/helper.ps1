@@ -792,7 +792,7 @@ function Find-Claude($want) {
 # Its microphone button shows right after the press, but Claude only hears you once its Stop button and "Listening" are there. Words said in between are lost, so only then is it ready.
 $unsure = 0
 function Start-Voice($h, $ms) { # presses the voice button and waits until Claude listens. Says how it went.
-  $c = [Diagnostics.Stopwatch]::StartNew(); $presses = 0; $at = 0; $b = @(); $mic = 0; $stop = 0; $listen = 0; $mute = $false; $muteAt = 0; $again = 0; $known = @{}; $hidden = 0; $late = $(if ($script:unsure) { 1500 } else { 3500 }); [Sound]::Follow(@(Claude-Ids)); [Sound]::Mark()
+  $c = [Diagnostics.Stopwatch]::StartNew(); $presses = 0; $at = 0; $b = @(); $mic = 0; $stop = 0; $listen = 0; $mute = $false; $muteAt = 0; $again = 0; $known = @{}; $menu = $false; $hidden = 0; $late = $(if ($script:unsure) { 1500 } else { 3500 }); [Sound]::Follow(@(Claude-Ids)); [Sound]::Mark()
   while ($c.ElapsedMilliseconds -lt $ms) {
     Hold-Back; if (Quit) { return @{ how = 'quit'; names = ''; mute = $mute } }
     try { $b = @(Buttons $h $isPressable) } catch { Start-Sleep -Milliseconds 200; continue }
@@ -813,8 +813,8 @@ function Start-Voice($h, $ms) { # presses the voice button and waits until Claud
       Start-Sleep -Milliseconds 40; continue
     }
     $v = Pick $b $voiceNames $never; if ($v -and $mic) { Say 'note' ('voice mode went off again after ' + ($c.ElapsedMilliseconds - $mic) + ' ms, so once more'); $mic = 0; $stop = 0; $listen = 0; $mute = $false; $at = -3000 }      # the page changed under it, for example
-    if (-not $presses) { foreach ($x in $b) { $known[$x.Name] = 1 } }
-    elseif (-not $v -and $b.Count -and $known.Count -and -not (Pick $b $sideNames $null) -and $b.Count -lt $known.Count) { # neither its own buttons nor the voice button are left: something lies over them
+    if (-not $presses) { $known = @{}; foreach ($x in $b) { $known[$x.Name] = 1 }; $menu = [bool](Pick $b $sideNames $null) }
+    elseif (-not $v -and $menu -and $b.Count -and -not (Pick $b $sideNames $null) -and $b.Count -lt $known.Count) { # neither its own buttons nor the voice button are left: something lies over them
       $n = $c.ElapsedMilliseconds; if (-not $hidden) { $hidden = $n } elseif ($n - $hidden -gt 1300) { return @{ how = 'asks'; mute = $mute; names = ((@($b | ForEach-Object { $_.Name } | Where-Object { $_ -and $_.Length -le 24 -and -not $known.ContainsKey($_) } | Select-Object -Unique -First 6) -join ' | ') -replace '[^\x20-\x7e]', '') } }
     } else { $hidden = 0 }
     if ($v -and $v.On -and $presses -lt 3 -and ($presses -eq 0 -or $c.ElapsedMilliseconds - $at -gt 3000)) { try { [Sound]::Mark(); Press $v; $presses++; $at = $c.ElapsedMilliseconds } catch { } }
@@ -1025,15 +1025,15 @@ $leftText = ''; $asked = $false; $only = 0; $onlyIn = 'bar'      # only: until w
 $uses = "((claude|plan|session|weekly|week's|daily|current|remaining|usage) )*"; $when = "( ((for|on|in|of|with|until) )?(today|the day|this week|the week|this session|the session|my session|right now|at the moment|my plan|the plan|my claude|claude|you|it resets|the reset))*"
 $have = "(do i (still )?have|have i( still)? got|do i got|i have|i got|i've got|is|is there|are|are there)( still)?"
 $leftSure = "^\W*" + $lead + "((can|could) you )?(" + (@(
-  "how much (more )?(of my |my )?" + $uses + "(usage|claude)( limits?| time)? (" + $have + "( (left|remaining))?|(have|did) i used?|left|remaining)",
+  "how much (more )?(of my |my )?${uses}(usage|claude)( limits?| time)? (${have}( (left|remaining))?|(have|did) i used?|left|remaining)",
   "(what's|what is|how's|how is|check|show|show me|tell me|give me|read me) (on )?(my |the )?(current |remaining )?(claude|plan|session|weekly) (usage|limits?)( left| remaining| looking| looking like| at| like)*",
   "when (does|do|will|is|are) (my |the )?claude('s)?( usage| limits?| session| plan)* (reset|resets|resetting|renew|start over|refresh|come back)( again)?",
   "am i (running|getting) low on (claude|usage|claude usage)") -join "|") + ")" + $when + $tail
 $leftFirst = "^\W*" + $lead + "((can|could) you )?(" + (@(
-  "how (much|many) (more )?(of )?(my |the )?(" + $uses + "(usage|limits?|quota|allowance|tokens?|credits?|messages?|plan|session|week|claude|time)( limits?| usage)? )?(" + $have + " )?(left|remaining)", "how (much|many) (more )?(of )?(my |the )?" + $uses + "(usage|limits?|quota|tokens?|credits?|messages?|plan|session|week|claude )?(have|did) i used?( up)?",
-  "what('s| is| do i have| have i got| do i got)( still)? (left|remaining)", "(what's|what is|what are|how's|how is|how are|check|show|show me|tell me|give me|read me) (on )?(my |the )?" + $uses + "(usage|limits?|quota|allowance)( left| remaining| looking| looking like| doing| at| like| status)*",
-  "(my )?" + $uses + "usage( left| limits?| status| please)*", "when (does|do|will|is|are) (it|this|that|they|(my |the )?" + $uses + "(usage|limits?|quota|session|week|plan)) (reset|resets|resetting|renew|start over|refresh|come back)( again)?", "am i (running|getting) (low|out)( on| of)?( (claude|usage|tokens?|credits?|messages?))?",
-  "(do i (still )?have|have i got|is there) (any|enough|much) " + $uses + "(usage|tokens?|credits?|messages?)( left| remaining)?") -join "|") + ")" + $when + $tail
+  "how (much|many) (more )?(of )?(my |the )?(${uses}(usage|limits?|quota|allowance|tokens?|credits?|messages?|plan|session|week|claude|time)( limits?| usage)? )?(${have} )?(left|remaining)", "how (much|many) (more )?(of )?(my |the )?${uses}(usage|limits?|quota|tokens?|credits?|messages?|plan|session|week|claude )?(have|did) i used?( up)?",
+  "what('s| is| do i have| have i got| do i got)( still)? (left|remaining)", "(what's|what is|what are|how's|how is|how are|check|show|show me|tell me|give me|read me) (on )?(my |the )?${uses}(usage|limits?|quota|allowance)( left| remaining| looking| looking like| doing| at| like| status)*",
+  "(my )?${uses}usage( left| limits?| status| please)*", "when (does|do|will|is|are) (it|this|that|they|(my |the )?${uses}(usage|limits?|quota|session|week|plan)) (reset|resets|resetting|renew|start over|refresh|come back)( again)?", "am i (running|getting) (low|out)( on| of)?( (claude|usage|tokens?|credits?|messages?))?",
+  "(do i (still )?have|have i got|is there) (any|enough|much) ${uses}(usage|tokens?|credits?|messages?)( left| remaining)?") -join "|") + ")" + $when + $tail
 function Asks-Left($text, $first) {
   if (-not $script:leftText) { return $false }; $t = ([string]$text).Trim().ToLowerInvariant() -replace [string][char]0x2019, "'"; if ($t.Length -lt 5 -or $t.Length -gt 110 -or $t -notmatch 'left|remain|usage|limit|quota|allowance|used?|reset|low') { return $false }
   return (Like $t $leftSure) -or ($first -and (Like $t $leftFirst))

@@ -22,7 +22,7 @@ const paint = () => {
   const list = fresh(), ok = on && list.length > 0, setUp = on && /^(NotInstalled|SignedOut)$/.test(use?.state);
   $('meterNow').textContent = !on ? 'Off' : firsts()[0] ? shown(firsts()[0]) + '% ' + word() : ''; $('mOn').checked = on || moving; $('mOn').disabled = moving || !there; $('mRest').hidden = !on;
   $('mNote').textContent = !there ? 'The meter part is missing. A virus scanner may have taken it' : moving ? 'Moving your Claude Meter in here' : on ? ok ? aged() : why() : old !== 'none' ? 'Takes over from your Claude Meter with all its settings, and removes the old app' : 'Needs Claude Code, signed in to your account';
-  $('mSetup').hidden = !setUp; $('mBars').hidden = !ok; const box = $('mBars'); box.textContent = '';
+  $('mSetup').hidden = !setUp; $('mRest').classList.toggle('bare', setUp); $('mBars').hidden = !ok; const box = $('mBars'); box.textContent = '';
   for (const l of ok ? list : []) {
     const d = document.createElement('div'), t = document.createElement('p'), v = document.createElement('span'), b = document.createElement('i'), s = document.createElement('small'), n = left(l); d.className = 'limit' + (n <= 10 ? ' low' : ''); b.style.setProperty('--left', shown(l) + '%');
     t.textContent = name(l); v.textContent = shown(l) + '% ' + word(); t.append(v); s.textContent = l.resets ? 'Starts over ' + when(l.resets) : ''; d.append(t, b, s); box.append(d);
@@ -31,7 +31,7 @@ const paint = () => {
   const h = $('left'), f = firsts(); h.hidden = !on || !f.length; h.textContent = f.map(l => name(l) + ' ' + shown(l) + '%').join('  \u00b7  ') + ' ' + word();
   $('moveIn').hidden = on || !moving && (old === 'none' || later); hc.tell('left ' + (ok && firsts().length ? lines().concat(aged() || []).join('\x1f').replace(/[^\x1f\x20-\x7e]/g, ' ') : ''));   // the helper answers with this, without a round trip
 };
-let later = false;
+let later = false, turn = 0;   // turn: the moment at which the next limit starts over
 
 // ---- quiet until the exact minute ----
 const spent = () => { // Claude is used up when the session or the week is, and there is no extra usage left to go on with
@@ -41,13 +41,14 @@ const spent = () => { // Claude is used up when the session or the week is, and 
 // ---- what the meter reports ----
 const got = (tag, text) => {
   let m = {}; try { m = JSON.parse(text); } catch { }
-  if (tag === 'usage') { const was = use?.state; use = m; if (m.state !== was) hc.note('meter: ' + m.state + (m.detail && m.state !== 'Ready' ? ', ' + m.detail : '')); hc.usedUp(spent()); paint(); }
+  if (tag === 'usage') { const was = use?.state; use = m; if (m.state !== was) hc.note('meter: ' + m.state + (m.detail && m.state !== 'Ready' ? ', ' + m.detail : '')); hc.usedUp(spent()); paint(); clearTimeout(turn); const next = Math.min(...fresh().map(l => l.resets || Infinity)); if (next < Date.now() + 864e5) turn = setTimeout(() => { paint(); window.meter.refresh(); }, next - Date.now() + 1500); }
   else if (tag === 'look') { look = m; paint(); hc.tell('seen ' + (document.hidden && !window.meter.waving() ? 'off' : 'on')); }
-  else if (tag === 'low') { hc.note('meter warned: ' + (m.lines || []).join(' ')); if (set.sayLow !== false && !(m.full && set.quiet)) hey.call('meter-tell', 'say Claude is running low. ' + firsts().filter(l => (m.lines || []).some(t => t.startsWith(l.kind === 'session' ? 'Session' : 'Weekly'))).map(l => left(l) + ' percent of this ' + (l.kind === 'session' ? 'session' : 'week') + ' is left.' + (l.resets ? ' It starts over ' + when(l.resets) + '.' : '')).join(' ')); }
+  else if (tag === 'low') { hc.note('meter warned: ' + (m.lines || []).join(' ')); if (set.sayLow !== false && !(m.full && set.quiet)) { hold = 'Claude is running low. ' + firsts().filter(l => (m.lines || []).some(t => t.startsWith(l.kind === 'session' ? 'Session' : 'Weekly'))).map(l => left(l) + ' percent of this ' + (l.kind === 'session' ? 'session' : 'week') + ' is left.' + (l.resets ? ' It starts over ' + when(l.resets) + '.' : '')).join(' '); if (!hc.talking()) speakHeld(); } }   // not into a talk: then it waits until that is over
   else if (tag === 'open') hc.go('meter');
   else if (tag === 'spoke') { if (text !== 'yes' && asked === 'quiet') hc.tell('say ' + lines().join('. ').replace(/[^\x20-\x7e]/g, ' ')); }
   else if (tag === 'note' || tag === 'gone') { hc.note(text); if (tag === 'gone') hc.error('HC-20', 'The meter stopped several times, so I left it off for now'); }
 };
+let hold = ''; const speakHeld = () => { if (hold) hey.call('meter-tell', 'say ' + hold); hold = ''; };
 let asked = '', at = 0, mine = 0, its = 0;
 window.meter = {
   on: () => on, ready: paint, spent, waving: () => on && look.show !== 'none' && look.animate !== false && /^Hey Claude/.test(look.theme), report: () => 'Meter: ' + (!there ? 'not here' : !on ? 'off' + (old !== 'none' ? ', old one ' + old : '') : (use?.state || 'no numbers yet') + ', ' + fresh().map(l => name(l) + ' ' + Math.round(l.used) + '% used').join(', ') + ', shown as ' + look.show + ', theme ' + look.theme),
@@ -55,7 +56,7 @@ window.meter = {
   refresh: () => { if (on) hey.call('meter-tell', 'refresh'); },
   wave: (v, claude) => { // how loud you or Claude are while you talk, for the purple theme's wave
     if (claude) its = v; else mine = v; const n = Date.now(); if (!window.meter.waving() || n - at < 90 && v) return; at = n; hey.call('meter-tell', 'level ' + Math.max(0, Math.min(1, Math.max(mine, its))).toFixed(2));
-  }, calm: () => { if (mine || its) { mine = its = 0; at = 0; window.meter.wave(0); } }
+  }, calm: () => { setTimeout(() => { if (!hc.talking()) speakHeld(); }, 1500); if (mine || its) { mine = its = 0; at = 0; window.meter.wave(0); } }
 };
 
 // ---- switches and rows ----
