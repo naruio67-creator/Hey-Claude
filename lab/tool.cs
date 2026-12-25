@@ -91,7 +91,12 @@ static class Tool {
     s.Append(who).Append('|'); string o = "", q = ""; foreach (IntPtr h in order) { if (h == task) { if (IsWindowVisible(h)) o += (o == "" ? "" : ">") + "taskbar"; continue; } int i = Array.IndexOf(seen, h); if (i >= 0 && IsWindowVisible(h) && !IsIconic(h)) { o += (o == "" ? "" : ">") + names[i]; q += i; } } s.Append(o); quick = q;
     for (int i = 0; i < 5; i++) s.Append('|').Append(One(seen[i])); s.Append('|').Append(Keyboard().Replace('|', '/')); return s.ToString();
   }
+  // Did a button on the taskbar start to flash? Windows does that when a program wants to come to the front and may not
+  [DllImport("user32.dll")] static extern bool RegisterShellHookWindow(IntPtr h); [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterWindowMessage(string s);
+  static readonly List<string> flashes = new List<string>();
+  class Ear : Form { readonly int shell; public Ear() { ShowInTaskbar = false; IntPtr h = Handle; RegisterShellHookWindow(h); shell = (int)RegisterWindowMessage("SHELLHOOK"); } protected override void WndProc(ref Message m) { if (m.Msg == shell && m.WParam.ToInt64() == 0x8006) lock (flashes) flashes.Add((DateTime.UtcNow.Ticks - 621355968000000000L) / 10000 + "," + Name(m.LParam)); base.WndProc(ref m); } }
   static int Watch(string file) {
+    Thread ear = new Thread(delegate() { new Ear(); Application.Run(); }); ear.SetApartmentState(ApartmentState.STA); ear.IsBackground = true; ear.Start();
     timeBeginPeriod(1); Console.InputEncoding = new UTF8Encoding(false); StreamWriter say = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)); say.AutoFlush = true; StreamReader ask = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
     Thread t = new Thread(delegate() { using (StreamWriter w = new StreamWriter(file, true, new UTF8Encoding(false))) { w.AutoFlush = true; Stopwatch c = Stopwatch.StartNew(); long next = 0; while (!stop) { try { string l = Look(); latest = l; w.WriteLine(l); } catch (Exception e) { w.WriteLine("# " + e.Message); } next += pace; long left = next - c.ElapsedMilliseconds; if (left > 0) Thread.Sleep((int)left); else next = c.ElapsedMilliseconds; } } });
     t.IsBackground = true; t.Priority = ThreadPriority.Highest; t.Start(); while (latest == "") Thread.Sleep(5);
@@ -169,6 +174,7 @@ static class Tool {
       case "end": { int n = 0; foreach (Process p in Process.GetProcessesByName(rest.Replace('_', ' '))) try { p.Kill(); n++; } catch { } return n.ToString(); }
       case "endpid": Process.GetProcessById(int.Parse(a[1])).Kill(); return "ok";
       case "level": { IntPtr h = new IntPtr(long.Parse(a[1])); SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, 0x13); return "ok"; }
+      case "flashes": lock (flashes) return string.Join(" ", flashes.ToArray());
       case "pace": pace = int.Parse(a[1]); return "ok";
       case "at": { PT p = new PT(); p.X = int.Parse(a[1]); p.Y = int.Parse(a[2]); IntPtr h = GetAncestor(WindowFromPoint(p), 2); uint pid; GetWindowThreadProcessId(h, out pid); return Proc(pid) + "/" + Cls(h) + "/" + Text(h); }
       case "killbar": { uint pid; GetWindowThreadProcessId(Win("bar"), out pid); Process k = Process.GetProcessById((int)pid); if (k.ProcessName.ToLowerInvariant() != "powershell") throw new Exception("that is not the helper but " + k.ProcessName); k.Kill(); return "killed " + k.ProcessName + " " + pid; }

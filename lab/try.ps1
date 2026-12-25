@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'; $AppTitle = 'Hey Claude'; $ownName = '(^|\W )He
 function Say($tag, $text) { Add-Content -Path $out -Value "$tag $text" }
 try {
 $src = [IO.File]::ReadAllText($helper); $m = [regex]::Matches($src, "(?s)-TypeDefinition @'\r?\n(.*?)\r?\n'@")
-Add-Type -IgnoreWarnings -TypeDefinition $m[0].Groups[1].Value; Add-Type -IgnoreWarnings -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition $m[1].Groups[1].Value
+Add-Type -IgnoreWarnings -TypeDefinition $m[0].Groups[1].Value; Add-Type -IgnoreWarnings -ReferencedAssemblies System.Windows.Forms, System.Drawing, Accessibility -TypeDefinition $m[1].Groups[1].Value
 Add-Type -TypeDefinition @'
 using System; using System.Collections.Generic; using System.Diagnostics; using System.Runtime.InteropServices; using System.Threading;
 public static class Eye {
@@ -46,7 +46,7 @@ foreach ($way in 'as it is', 'quietly', 'the old way', 'the old way, locked', 'l
       if ([Hc]::Foreground() -ne $bar) { [void][Hc]::Front($bar) }; Start-Sleep -Milliseconds 250; $x = Pick @(Buttons $h) @('^dictate$') $null; $e = Find-Box $h; $p = $e.GetCurrentPattern($VP)
       if ($way -eq 'allow me before and after') { [void][Eye]::AllowSetForegroundWindow($me) }; $lock = ''; if ($way -match 'lock') { $lock = [Eye]::LockSetForegroundWindow(1) }; if ($way -eq 'not to be activated') { [Eye]::NoActivate($h, $true) }; if ($way -eq 'switched off') { [void][Eye]::EnableWindow($h, $false) }
       [Eye]::Begin($h, $bar, $(if ($way -eq 'give back') { 1 } elseif ($way -like '*give back*') { 2 } else { 0 }))
-      try { if ($way -like 'the old way*') { if ($what -eq 'press') { [Old]::What = $btn; [Old]::Role = 43; [Old]::Press($h, $null) } else { [Old]::What = $bx; [Old]::Role = 42; [Old]::Write($h, $null, "words $i") } } elseif ($way -eq 'quietly') { $q = $(if ($what -eq 'press') { [Quiet]::Press($h, 50000, $x.El.GetRuntimeId()) } else { [Quiet]::Write($h, $e.GetRuntimeId(), "words $i") }); if ($q -ne 0) { throw "said $q $([Quiet]::Why)" } } elseif ($what -eq 'press') { Press $x $true } else { $p.SetValue("words $i") }; $did++ } catch { $all += ' FAILED ' + $_.Exception.Message }
+      try { if ($way -like 'the old way*') { if ($what -eq 'press') { [Old]::What = $btn; [Old]::Role = 43; [Old]::Press($h, $null) } else { [Old]::What = $bx; [Old]::Role = 42; [Old]::Write($h, $null, "words $i") } } elseif ($way -eq 'quietly') { $script:hushed = $false; if ($what -eq 'press') { Press $x } else { [void](Fill-Box $h "words $i") }; if (-not $hushed) { throw 'it took the usual way' } } elseif ($what -eq 'press') { Press $x $true } else { $p.SetValue("words $i") }; $did++ } catch { $all += ' FAILED ' + $_.Exception.Message }
       if ($way -like 'allow me*') { $ok = [Eye]::AllowSetForegroundWindow($me) }
       Start-Sleep -Milliseconds 350; $all += [Eye]::End(); $sum += [Eye]::Total
       if ($way -match 'lock') { $lock2 = [Eye]::LockSetForegroundWindow(2) }; if ($what -eq 'fill') { $all += ' (box: ' + (Box-Words $h) + ')' }; if ($way -eq 'not to be activated') { [Eye]::NoActivate($h, $false) }; if ($way -eq 'switched off') { [void][Eye]::EnableWindow($h, $true) }
