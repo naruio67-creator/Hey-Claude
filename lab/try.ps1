@@ -19,22 +19,35 @@ public static class Eye {
   public static string End() { on = false; t.Join(); return log == "" ? " never" : log; } public static double Total { get { return total / 10.0; } }
 }
 '@
+Add-Type -ReferencedAssemblies Accessibility -TypeDefinition @'
+using System; using System.Runtime.InteropServices; using Accessibility; using System.Text;
+public static class Old { // the accessibility of before UI Automation: does it leave the front alone?
+  [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr h, uint id, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out object acc);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, Proc p, IntPtr l); delegate bool Proc(IntPtr h, IntPtr l); [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  static IntPtr Page(IntPtr top) { IntPtr r = IntPtr.Zero; EnumChildWindows(top, delegate(IntPtr h, IntPtr l) { StringBuilder b = new StringBuilder(99); GetClassName(h, b, 99); if (b.ToString() == "Chrome_RenderWidgetHostHWND") { r = h; return false; } return true; }, IntPtr.Zero); return r; }
+  public static IAccessible Find(IntPtr top, int[] id) { IntPtr p = Page(top); object o; Guid g = new Guid("618736E0-3C3D-11CF-810C-00AA00389B71"); int hr = AccessibleObjectFromWindow(p, 0xFFFFFFFC, ref g, out o); if (hr != 0 || o == null) throw new Exception("no root 0x" + hr.ToString("X") + " window " + p); IAccessible root = (IAccessible)o; object c = root.get_accChild(-id[id.Length - 1]); if (c == null) throw new Exception("no child " + id[id.Length - 1]); return (IAccessible)c; }
+  public static string Name(IntPtr top, int[] id) { IAccessible a = Find(top, id); return a.get_accName(0) + " / " + a.get_accRole(0) + " / " + a.get_accDefaultAction(0); }
+  public static void Press(IntPtr top, int[] id) { Find(top, id).accDoDefaultAction(0); }
+  public static void Write(IntPtr top, int[] id, string t) { Find(top, id).set_accValue(0, t); }
+}
+'@
 $a = $src.IndexOf('Add-Type -AssemblyName UIAutomationClient'); $b = $src.IndexOf('# ---- orders from the app'); . ([scriptblock]::Create($src.Substring($a, $b - $a)))
 $w = Claude-Main; if (-not $w) { Say 'no' 'window'; return }; $h = $w.Handle; [Hc]::WakeAccessibility($h); [Bar]::Show(); [Bar]::State('type'); Start-Sleep -Milliseconds 400; $bar = [Bar]::Handle; [void][Hc]::Front($bar); [void][Hc]::Veil($h); [Hc]::Unseen($h); Start-Sleep -Milliseconds 400; $me = [uint32]$PID
 Say 'start' ('front is the pop-up: ' + ([Hc]::Foreground() -eq $bar))
-foreach ($way in 'as it is', 'quietly', 'allow me right after', 'allow me before and after', 'lock before', 'not to be activated', 'switched off', 'give back', 'give back with an input', 'allow me and give back') {
+try { $x = Pick @(Buttons $h) @('^dictate$') $null; $e = Find-Box $h; Say 'ids' (($x.El.GetRuntimeId() -join ',') + ' and ' + ($e.GetRuntimeId() -join ',')); Say 'old names' ([Old]::Name($h, $x.El.GetRuntimeId()) + ' and ' + [Old]::Name($h, $e.GetRuntimeId())) } catch { Say 'old' $_.Exception.Message }
+foreach ($way in 'as it is', 'quietly', 'the old way', 'the old way, locked', 'lock before', 'give back') {
   foreach ($what in 'press', 'fill') {
     $sum = 0; $all = @(); $did = 0
     for ($i = 0; $i -lt 6; $i++) {
       if ([Hc]::Foreground() -ne $bar) { [void][Hc]::Front($bar) }; Start-Sleep -Milliseconds 250; $x = Pick @(Buttons $h) @('^dictate$') $null; $e = Find-Box $h; $p = $e.GetCurrentPattern($VP)
-      if ($way -eq 'allow me before and after') { [void][Eye]::AllowSetForegroundWindow($me) }; $lock = ''; if ($way -eq 'lock before') { $lock = [Eye]::LockSetForegroundWindow(1) }; if ($way -eq 'not to be activated') { [Eye]::NoActivate($h, $true) }; if ($way -eq 'switched off') { [void][Eye]::EnableWindow($h, $false) }
+      if ($way -eq 'allow me before and after') { [void][Eye]::AllowSetForegroundWindow($me) }; $lock = ''; if ($way -match 'lock') { $lock = [Eye]::LockSetForegroundWindow(1) }; if ($way -eq 'not to be activated') { [Eye]::NoActivate($h, $true) }; if ($way -eq 'switched off') { [void][Eye]::EnableWindow($h, $false) }
       [Eye]::Begin($h, $bar, $(if ($way -eq 'give back') { 1 } elseif ($way -like '*give back*') { 2 } else { 0 }))
-      try { if ($way -eq 'quietly') { $q = $(if ($what -eq 'press') { [Quiet]::Press($h, 50000, $x.El.GetRuntimeId()) } else { [Quiet]::Write($h, $e.GetRuntimeId(), "words $i") }); if ($q -ne 0) { throw "said $q $([Quiet]::Why)" } } elseif ($what -eq 'press') { Press $x $true } else { $p.SetValue("words $i") }; $did++ } catch { $all += ' FAILED ' + $_.Exception.Message }
+      try { if ($way -like 'the old way*') { if ($what -eq 'press') { [Old]::Press($h, $x.El.GetRuntimeId()) } else { [Old]::Write($h, $e.GetRuntimeId(), "words $i") } } elseif ($way -eq 'quietly') { $q = $(if ($what -eq 'press') { [Quiet]::Press($h, 50000, $x.El.GetRuntimeId()) } else { [Quiet]::Write($h, $e.GetRuntimeId(), "words $i") }); if ($q -ne 0) { throw "said $q $([Quiet]::Why)" } } elseif ($what -eq 'press') { Press $x $true } else { $p.SetValue("words $i") }; $did++ } catch { $all += ' FAILED ' + $_.Exception.Message }
       if ($way -like 'allow me*') { $ok = [Eye]::AllowSetForegroundWindow($me) }
       Start-Sleep -Milliseconds 350; $all += [Eye]::End(); $sum += [Eye]::Total
-      if ($way -eq 'lock before') { $lock2 = [Eye]::LockSetForegroundWindow(2) }; if ($way -eq 'not to be activated') { [Eye]::NoActivate($h, $false) }; if ($way -eq 'switched off') { [void][Eye]::EnableWindow($h, $true) }
+      if ($way -match 'lock') { $lock2 = [Eye]::LockSetForegroundWindow(2) }; if ($what -eq 'fill') { $all += ' (box: ' + (Box-Words $h) + ')' }; if ($way -eq 'not to be activated') { [Eye]::NoActivate($h, $false) }; if ($way -eq 'switched off') { [void][Eye]::EnableWindow($h, $true) }
     }
-    Say "$way, $what :" ("Claude had it " + [Math]::Round($sum / 6, 1) + " ms on average, done $did times;" + ($all -join ' |') + $(if ($way -eq 'lock before') { " lock said $lock $lock2" }))
+    Say "$way, $what :" ("Claude had it " + [Math]::Round($sum / 6, 1) + " ms on average, done $did times;" + ($all -join ' |') + $(if ($way -match 'lock') { " lock said $lock $lock2" }))
   }
 }
 $p = (Find-Box $h).GetCurrentPattern($VP); $p.SetValue(''); [Hc]::Unveil($h, [IntPtr]::Zero); [Bar]::Hide()
