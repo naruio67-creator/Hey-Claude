@@ -50,6 +50,9 @@ Function ${un}CloseIt ; ask a running copy to finish: it hangs up and puts Claud
     Return
   ${EndIf}
   DetailPrint "Closing Hey Claude"
+  FileOpen $2 "$TEMP\hey-claude-setup.txt" w   ; so that its helper does not start it again if it has to be ended by force
+  FileWrite $2 "busy"
+  FileClose $2
   ExecWait '"$INSTDIR\Hey Claude.exe" --quit'
   StrCpy $0 0
   ${Do}
@@ -104,6 +107,7 @@ Section
   WriteRegDWORD HKCU "${KEY}" NoRepair 1
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   WriteRegDWORD HKCU "${KEY}" EstimatedSize $0
+  Delete "$TEMP\hey-claude-setup.txt"
 SectionEnd
 
 Section Uninstall
@@ -117,4 +121,5 @@ Section Uninstall
   RMDir /r "$APPDATA\Hey Claude"
   SetOutPath "$TEMP"
   RMDir /r "$INSTDIR"
+  Delete "$TEMP\hey-claude-setup.txt"
 SectionEnd

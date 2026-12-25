@@ -1773,6 +1773,7 @@ namespace ClaudeMeter
             settings.Save();
             notice.Hide();
             Redraw();
+            TellHost();
         }
 
         void TestAlert()
