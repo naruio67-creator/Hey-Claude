@@ -1,0 +1,48 @@
+name: Make the setup file
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['build/**', '.github/workflows/setup-file.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Get the engine and check it
+        run: |
+          curl.exe -sSL --retry 3 -o engine.zip https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-win32-x64.zip
+          if ((Get-FileHash engine.zip).Hash -ne '995589212d0daceb6e37e828dcc565765c343aba9bf2b7acbc4f912c8b1be3b3') { throw 'the engine is not the expected file' }
+          Expand-Archive engine.zip engine
+      - name: Put the app together
+        run: |
+          npm ci --prefix build --ignore-scripts
+          node build/pack.mjs engine out/app
+      - name: Make the setup file
+        run: |
+          choco install nsis -y --no-progress | Select-Object -Last 3
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" -V2 "-DOUT=$PWD\out\Hey Claude Setup.exe" "-DSRC=$PWD\out\app" build\setup.nsi
+          if ($LASTEXITCODE) { throw 'the setup file was not made' }
+          Get-FileHash 'out\Hey Claude Setup.exe' | Format-List
+      - name: Install it and start it
+        run: |
+          $p = Start-Process 'out\Hey Claude Setup.exe' '/S' -PassThru -Wait; if ($p.ExitCode) { throw "setup ended with $($p.ExitCode)" }
+          node build/try.mjs; if ($LASTEXITCODE) { throw 'the installed app did not pass' }
+      - name: Uninstall it
+        run: |
+          $d = "$env:LOCALAPPDATA\Programs\Hey Claude"; Start-Process "$d\Uninstall Hey Claude.exe" '/S' -Wait
+          for ($i = 0; $i -lt 60 -and (Test-Path $d); $i++) { Start-Sleep 1 }
+          if (Test-Path $d) { throw 'something was left behind' }
+          if ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').'ca.rad.heyclaude') { throw 'it still starts with Windows' }
+          'uninstalled cleanly'
+      - uses: actions/upload-artifact@v4
+        with: { name: Hey-Claude-Setup, path: 'out/Hey Claude Setup.exe', if-no-files-found: error, compression-level: 0 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screen, path: out/screen.png, if-no-files-found: ignore }
