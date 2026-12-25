@@ -390,68 +390,79 @@ namespace ClaudeMeter
 
         // For each of its four strands: where it runs, how much later than the one above, how high it swings, how strong and how thick it is.
         static readonly float[] height = { -0.27f, -0.09f, 0.09f, 0.27f }, late = { -0.75f, -0.25f, 0.25f, 0.75f }, swing = { 0.8f, 1, 0.95f, 0.75f }, strength = { 0.42f, 0.9f, 0.7f, 0.38f }, thick = { 1.1f, 1.6f, 1.4f, 1 };
-        static readonly float[][] knots = { new float[512], new float[512], new float[512], new float[512] };
-        static readonly int[] tint = new int[257];
+        static readonly float[][] knots = { new float[1200], new float[1200], new float[1200], new float[1200] };
+        static readonly float[] power = new float[1200], heard = new float[1200];
+        static readonly int[] tint = new int[257], place = new int[4], drop = new int[4], reach = new int[4], flat = new int[4];
         static int[] cover = new int[128];
         static int plateNow, waveNow;
 
         // They are one and the same wave, each a little later than the one above it. So they flow side by side and never become a tangle.
         static void Voice(double t)
         {
-            float half = r.Height / 2, mid = r.Y + half, from = scene.Dial.X * k, length = r.Right - from, step = Math.Max(5, length / 500);
+            float half = r.Height / 2, mid = r.Y + half, from = scene.Dial.X * k, length = r.Right - from, step = Math.Max(length / 1100, hush ? 5 : 2.5f);
             double clock = t * 0.22 + flow;
-            int n = Math.Min(511, (int)(length / step) + 4);
-            for (int j = 0; j < n; j++)
+            int n = (int)(length / step) + 1, w = sheet.W, h = sheet.H;
+            for (int j = 0; j <= n; j++)
             {
-                float x = (j - 1) * step, u = Math.Max(0, Math.Min(1, x / length)), wide = (float)Math.Sqrt(Math.Max(0, 1 - u * u * u)), e = hush ? 0 : Ago(Math.Max(0, x) / k / 900) * (1 - 0.3f * u);
+                float x = j * step, u = Math.Min(1, x / length), wide = (float)Math.Sqrt(Math.Max(0, 1 - u * u * u)), e = hush ? 0 : Ago(x / k / 900) * (1 - 0.3f * u);
                 double a = x / half * 2 * Math.PI;
+                heard[j] = e;
+                power[j] = 256 * Math.Min(1, Math.Min(u * 14, (1 - u) * 5)) * (0.34f + 0.60f * e);
                 for (int i = 0; i < 4; i++)
                     knots[i][j] = mid + half * (height[i] * (0.5f + 0.5f * wide) + wide * (0.20f * Sin(a / 6.6 - clock * 0.9 + late[i] * 1.5 + 1) + 0.05f * Sin(a / 3.1 + clock * 0.6 + late[i])
                         + (e > 0.004f ? e * swing[i] * (0.46f * Sin(a / 2.6 - clock * 2.6 + late[i]) + 0.15f * Sin(a / 1.35 - clock * 3.7 + late[i] * 1.5 + 2)) : 0)));
             }
             // The plate has one colour, so what a pixel becomes only depends on how much of the ribbon covers it.
-            int w = sheet.W, first = Math.Max(0, (int)from), last = Math.Min(w, (int)r.Right), plate = sheet.P[Math.Max(0, Math.Min(sheet.P.Length - 1, (int)mid * w + (int)(r.X + r.Width * 0.6f)))], wave = Theme.Now.Wave.ToArgb();
+            int plate = sheet.P[Math.Max(0, Math.Min(sheet.P.Length - 1, (int)mid * w + (int)(r.X + r.Width * 0.6f)))], wave = Theme.Now.Wave.ToArgb();
             if (plate != plateNow || wave != waveNow) { plateNow = plate; waveNow = wave; for (int i = 0; i <= 256; i++) tint[i] = Sheet.Blend(plate, wave, i); }
-            if (cover.Length < sheet.H) cover = new int[sheet.H];
-            int top = sheet.H, bottom = 0;
-            for (int px = first; px < last; px++)
+            if (cover.Length < h) cover = new int[h];
+            // From point to point in straight steps. All in whole numbers: 256 stands for one pixel, and for all of the colour.
+            for (int j = 0; j < n; j++)
             {
-                float x = (px + 0.5f - from) / step + 1, u = (px - from) / length, e = hush ? 0 : Ago((px - from) / k / 900) * (1 - 0.3f * u), over = 0, under = 0;
-                int j = (int)x, full = (int)(256 * Math.Min(1, Math.Min(u * 14, (1 - u) * 5)) * (0.34f + 0.60f * e));
-                x -= j;
-                if (full < 3) continue;
-                top = sheet.H; bottom = 0;
+                float xa = from + j * step;
+                int px = Math.Max(0, (int)Math.Ceiling(xa - 0.5f)), last = Math.Min(Math.Min(w, (int)r.Right), (int)Math.Ceiling(xa + step - 0.5f)), strong = (int)((power[j] + power[j + 1]) / 2);
+                if (strong < 3) continue;
                 for (int i = 0; i < 4; i++)
                 {
-                    // Straight from point to point while it is nearly still, else a smooth line through them, and how steep it is here.
-                    float[] y = knots[i];
-                    float b = y[j], c = y[j + 1], at, lean = 1;
-                    if (hush) at = b + (c - b) * x;
-                    else
-                    {
-                        float a = y[j - 1], d = y[j + 2], p = (c - a) / 2, q = (d - b) / 2, o = 2 * (b - c) + p + q, m = -3 * (b - c) - 2 * p - q, slope = ((3 * o * x + 2 * m) * x + p) / step;
-                        at = ((o * x + m) * x + p) * x + b;
-                        if (slope * slope > 0.02f) lean = (float)Math.Sqrt(1 + slope * slope);
-                    }
-                    float reach = thick[i] * k * (1 + 0.25f * e) / 2 + 0.5f, wide = reach * lean;
-                    if (i == 0) over = at; else if (i == 3) under = at;
-                    int strong = (int)(strength[i] * full), py = Math.Max(0, (int)(at - wide)), to = Math.Min(sheet.H - 1, (int)(at + wide));
-                    if (py < top) { for (int n2 = py; n2 < Math.Min(top, Math.Max(bottom, to + 1)); n2++) cover[n2] = 0; top = py; }
-                    if (to + 1 > bottom) { for (int n2 = Math.Max(bottom, py); n2 <= to; n2++) cover[n2] = 0; bottom = to + 1; }
-                    for (; py <= to; py++)
-                    {
-                        float part = reach - Math.Abs(py + 0.5f - at) / lean;
-                        if (part > 0) cover[py] += part >= 1 ? strong : (int)(part * strong);
-                    }
+                    float slope = (knots[i][j + 1] - knots[i][j]) / step, lean = (float)Math.Sqrt(1 + slope * slope);
+                    place[i] = (int)((knots[i][j] + (px + 0.5f - xa) * slope) * 65536);
+                    drop[i] = (int)(slope * 65536);
+                    flat[i] = (int)(256 / lean);
+                    reach[i] = (int)((thick[i] * k * (1 + 0.25f * heard[j]) / 2 + 0.5f) * 256);
                 }
-                if (over > under) { float swap = over; over = under; under = swap; }
-                full = full * 51 >> 8;
-                for (int py = Math.Max(top, (int)over), to = Math.Min(bottom - 1, (int)under); py <= to; py++)
-                    cover[py] += py < over ? (int)(full * (py + 1 - over)) : py + 1 > under ? (int)(full * (under - py)) : full;
-                for (int py = top, spot = top * w + px; py < bottom; py++, spot += w)
+                int body = strong * 51 >> 8, most = 256;
+                for (int i = 0; i < 4; i++) most = Math.Max(most, reach[i] * 256 / flat[i] + 256);
+                for (; px < last; px++)
                 {
-                    int much = cover[py] * room[spot] >> 8;
-                    if (much > 0) sheet.P[spot] = tint[much > 256 ? 256 : much];
+                    int top = place[0], bottom = place[0];
+                    for (int i = 1; i < 4; i++) { int at = place[i]; if (at < top) top = at; if (at > bottom) bottom = at; }
+                    int over = place[0] >> 8, under = place[3] >> 8;
+                    if (over > under) { int swap = over; over = under; under = swap; }
+                    top = (top >> 8) - most >> 8; bottom = (bottom >> 8) + most >> 8;
+                    if (top < 0) top = 0;
+                    if (bottom > h) bottom = h;
+                    for (int py = top; py < bottom; py++) // the see-through body between the first strand and the last
+                    {
+                        int low = (py << 8) - over, high = under - (py << 8), part = low < 0 ? low + 256 : high < 256 ? high : 256;
+                        cover[py] = part <= 0 ? 0 : body * part >> 8;
+                    }
+                    for (int i = 0; i < 4; i++)
+                    {
+                        int at = place[i] >> 8, much = reach[i], slack = flat[i], far = much * 256 / slack, full = (int)(strength[i] * strong), py = at - far >> 8, to = at + far >> 8;
+                        if (py < top) py = top;
+                        if (to >= bottom) to = bottom - 1;
+                        for (; py <= to; py++)
+                        {
+                            int off = (py << 8) + 128 - at, part = much - ((off < 0 ? -off : off) * slack >> 8);
+                            if (part > 0) cover[py] += part >= 256 ? full : part * full >> 8;
+                        }
+                        place[i] += drop[i];
+                    }
+                    for (int py = top, spot = top * w + px; py < bottom; py++, spot += w)
+                    {
+                        int much = cover[py] * room[spot] >> 8;
+                        if (much > 0) sheet.P[spot] = tint[much > 256 ? 256 : much];
+                    }
                 }
             }
         }

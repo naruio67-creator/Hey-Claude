@@ -469,6 +469,13 @@ namespace ClaudeMeter
             Dress();
         }
 
+        // Asked for on Hey Claude's page: then it is a window of another program that has the keyboard, and this one has to get it.
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (Host.On) Native.Front(Handle);
+        }
+
         // Puts the window in the theme in use.
         protected void Dress()
         {
@@ -1279,7 +1286,7 @@ namespace ClaudeMeter
         // Hey Claude's page has a row for each of these. Only one is open at a time.
         void OpenWindow(string which)
         {
-            foreach (Form f in Application.OpenForms) if (f is IronForm) { f.Activate(); return; }
+            foreach (Form f in Application.OpenForms) if (f is IronForm) { Native.Front(f.Handle); return; }
             switch (which)
             {
                 case "themes": using (var f = new ThemeForm(settings, PickTheme)) f.ShowDialog(); break;
@@ -1883,6 +1890,21 @@ namespace ClaudeMeter
 
         [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] static extern bool AttachThreadInput(uint mine, uint its, bool on);
+        [DllImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")] static extern uint ThreadOf(IntPtr h, IntPtr none);
+        [DllImport("user32.dll", EntryPoint = "GetForegroundWindow")] static extern IntPtr InFront();
+        [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+
+        public static void Front(IntPtr h)
+        {
+            IntPtr f = InFront();
+            if (f == h) return;
+            uint mine = GetCurrentThreadId(), its = f == IntPtr.Zero ? 0 : ThreadOf(f, IntPtr.Zero);
+            bool tied = its != 0 && its != mine && AttachThreadInput(mine, its, true); // Windows only lets the program in front hand the keyboard on
+            SetForegroundWindow(h);
+            if (tied) AttachThreadInput(mine, its, false);
+        }
+
         [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h);
         [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
         [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
