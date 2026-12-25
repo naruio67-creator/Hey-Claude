@@ -70,6 +70,11 @@ static class Tool {
     return (IsWindowVisible(h) ? 1 : 0) + "," + (IsIconic(h) ? 1 : 0) + "," + r.L + "," + r.T + "," + (r.R - r.L) + "," + (r.B - r.T) + "," + al + "," + cl + "," + ((ex & 0x20) != 0 ? 1 : 0) + "," + ((ex & 8) != 0 ? 1 : 0);
   }
   static volatile int torn;
+  // Which window of the program in front the keys really go to: a window can be in front without having the keyboard, or be stuck in a menu
+  [StructLayout(LayoutKind.Sequential)] struct GUIINFO { public int Size; public uint Flags; public IntPtr Active, Focus, Capture, Menu, Move, Caret; public RECT R; }
+  [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUIINFO i);
+  static string Name(IntPtr h) { if (h == IntPtr.Zero) return "nothing"; int i = Array.IndexOf(now, GetAncestor(h, 2)); return i >= 0 ? names[i] : Cls(h); }
+  static string Keyboard() { GUIINFO g = new GUIINFO(); g.Size = Marshal.SizeOf(typeof(GUIINFO)); if (!GetGUIThreadInfo(0, ref g)) return "?"; return Name(g.Active) + "," + Name(g.Focus) + ((g.Flags & 0x1C) != 0 ? ",MENU" : ""); }
   static string Look() { for (int i = 0; ; i++) { string order, l = LookOnce(out order); if (i > 6 || Order() == order) return l; torn++; } }
   static string Order() { StringBuilder o = new StringBuilder(); EnumWindows(delegate(IntPtr h, IntPtr l) { int i = Array.IndexOf(now, h); if (i >= 0 && IsWindowVisible(h) && !IsIconic(h)) o.Append(i); return true; }, IntPtr.Zero); return o.ToString(); }
   static string LookOnce(out string quick) {
@@ -84,7 +89,7 @@ static class Tool {
     for (int i = 0; i < 5; i++) { now[i] = seen[i]; if (fg != IntPtr.Zero && fg == seen[i]) who = names[i]; }
     if (who == "") { uint pid; GetWindowThreadProcessId(fg, out pid); who = "other:" + Proc(pid) + "/" + Cls(fg) + "/" + Text(fg).Replace('|', '/'); }
     s.Append(who).Append('|'); string o = "", q = ""; foreach (IntPtr h in order) { if (h == task) { if (IsWindowVisible(h)) o += (o == "" ? "" : ">") + "taskbar"; continue; } int i = Array.IndexOf(seen, h); if (i >= 0 && IsWindowVisible(h) && !IsIconic(h)) { o += (o == "" ? "" : ">") + names[i]; q += i; } } s.Append(o); quick = q;
-    for (int i = 0; i < 5; i++) s.Append('|').Append(One(seen[i])); return s.ToString();
+    for (int i = 0; i < 5; i++) s.Append('|').Append(One(seen[i])); s.Append('|').Append(Keyboard().Replace('|', '/')); return s.ToString();
   }
   static int Watch(string file) {
     timeBeginPeriod(1); Console.InputEncoding = new UTF8Encoding(false); StreamWriter say = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)); say.AutoFlush = true; StreamReader ask = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
