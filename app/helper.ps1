@@ -363,7 +363,7 @@ public static class Bar {
   static readonly object gate = new object();
   static string you = "", claude = "", state = "listen", hint = ""; static bool guess, want, fromStart;
   static float level, shownLevel, left = -1;
-  static BarForm form; static string clicked = "", moved = ""; static IntPtr handle; static bool cancel; static float see = .7f, big = 1f; static bool placedByHand, fromTop; static int spotX, spotY, scroll;
+  static BarForm form; static string clicked = "", moved = ""; static IntPtr handle; static bool cancel, opened; static float see = .7f, big = 1f; static bool placedByHand, fromTop; static int spotX, spotY, scroll;
   public const int W = 640;
   static volatile bool light;   // the colours: each one for dark, and for light
   public static void Theme(bool l) { light = l; }
@@ -385,7 +385,7 @@ public static class Bar {
   }
   // state: open (waking Claude), listen, think, answer, ask, missed, note (a message from the app), place (being moved),
   // type (nothing sent yet), done (the answer is there), over (closed, but the mouse is still on it). When it is for typing, the box is there in every one of them
-  public static void Show() { Start(); lock (gate) { NoBox(); you = claude = hint = ""; state = "listen"; guess = false; want = true; cancel = false; clicked = ""; left = -1; scroll = 0; fromStart = false; } }
+  public static void Show() { Start(); lock (gate) { NoBox(); you = claude = hint = ""; state = "listen"; guess = false; want = true; cancel = opened = false; clicked = ""; left = -1; scroll = 0; fromStart = false; } }
   public static void Hide() { lock (gate) { want = false; left = -1; } }
   public static bool Showing { get { lock (gate) return want; } }
   static bool Typing(string s) { return s == "type" || s == "done"; }
@@ -616,7 +616,7 @@ public static class Bar {
         bool some = seen.Text.Trim().Length > 0; if (seen.Go.Contains(e.Location)) { if (some) Send(); else lock (gate) { clicked = "halt"; haltAt = Environment.TickCount | 1; } return; }
         if (!open.Contains(e.Location) && (seen.State != "ask" || seen.Field.Contains(e.Location))) { Caret(Pointed(e.Location), false); return; }
       }
-      lock (gate) clicked = state == "place" ? "" : open.Contains(e.Location) || state == "ask" ? "open" : "";
+      lock (gate) { clicked = state == "place" ? "" : open.Contains(e.Location) || state == "ask" ? "open" : ""; opened = clicked == "open"; }      // you go to Claude itself: then it goes at once, also with the mouse on it
     }
     protected override void OnMouseWheel(MouseEventArgs e) { if (more > 0) lock (gate) { int s = (fromStart ? scroll : more - scroll) + (e.Delta > 0 ? -2 : 2); fromStart = s < more; scroll = fromStart ? Math.Max(0, s) : 0; } }      // scrolled up, it stays at that line while the answer grows; at the end it follows again
     Size last;
@@ -624,7 +624,7 @@ public static class Bar {
       View v = new View(); bool w; float l; bool hand, top; int sx, sy; float grow; lock (gate) { v.You = you; v.Claude = claude; v.State = state; v.Guess = guess; v.Hint = hint; v.Left = left; v.Scroll = scroll; v.FromStart = fromStart; v.Box = box; v.Text = text; v.Pos = pos; v.Mark = mark; v.Held = haltAt != 0 && Environment.TickCount - haltAt < 4000; w = want; l = state == "answer" ? Math.Min(1, Sound.Now * 2.2f) : level; hand = placedByHand; top = fromTop; sx = spotX; sy = spotY; grow = big; }
       // it stays while the mouse is on it, so an answer never disappears under your eyes; the X always closes it at once
       bool over = Visible && alpha > 0 && new Rectangle(at, last).Contains(Cursor.Position); if (!over || w) overSince = 0; else if (overSince == 0) overSince = Environment.TickCount;
-      bool stay = !w && over && !Cancelled && Environment.TickCount - overSince < 120000 && (v.Claude.Length > 0 || v.State == "over"); if (stay) { v.State = "over"; v.Left = -1; v.Hint = "Move the mouse away to close"; v.Box = false; }
+      bool stay = !w && over && !Cancelled && !opened && Environment.TickCount - overSince < 120000 && (v.Claude.Length > 0 || v.State == "over"); if (stay) { v.State = "over"; v.Left = -1; v.Hint = "Move the mouse away to close"; v.Box = false; }
       if (!over || !v.Box || v.Claude.Length == 0) overAt = 0; else if (overAt == 0) overAt = Environment.TickCount; Under = overAt != 0 && Environment.TickCount - overAt < 120000;
       if (!w && !stay && alpha <= 0) { if (Visible) Visible = false; here = Under = false; tick.Interval = 60; return; }
       tick.Interval = 33; if (dragging) return;
@@ -1567,4 +1567,5 @@ while (-not [Hc]::Closed) {
 try { if ($talk) { End-Talk 'the app closed' } elseif ($stage) { Stage-Off $false } } catch { }
 Uncover-All
 # the app stopped without a goodbye: bring it back, listening, out of sight. Not when it only just started, so it can never go round in circles
-if ($guard -and $since.Elapsed.TotalSeconds -gt 90 -and (Test-Path -LiteralPath $guard)) { Start-Sleep -Milliseconds 1500; Start-Process -FilePath $guard -ArgumentList '--hidden', '--back' }
+$setup = Join-Path ([IO.Path]::GetTempPath()) 'hey-claude-setup.txt'      # there while the setup file is at work: then it was the setup that ended the app
+if ($guard -and $since.Elapsed.TotalSeconds -gt 90 -and (Test-Path -LiteralPath $guard) -and -not ((Test-Path -LiteralPath $setup) -and ((Get-Date) - (Get-Item -LiteralPath $setup).LastWriteTime).TotalMinutes -lt 10)) { Start-Sleep -Milliseconds 1500; Start-Process -FilePath $guard -ArgumentList '--hidden', '--back' }
