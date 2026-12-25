@@ -1,5 +1,1 @@
-bar+type
-c2
-c3
-g3
-d7
+k
