@@ -114,14 +114,19 @@ public static class Hc {
   const string Mark = "HeyClaudeOldStyle";
   public static bool Veiled(IntPtr h) { return GetProp(h, Mark) != IntPtr.Zero; }
   public static bool Veil(IntPtr h) {
-    if (Veiled(h)) return true;
+    if (Veiled(h)) { SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x13); return true; }
     int old = GetWindowLong(h, -20);
     if (!SetProp(h, Mark, new IntPtr((old & 0x20) | 0x40000000))) return false;   // never hide what could not be put back
     SetWindowLong(h, -20, old | 0x80000 | 0x20);
-    if (SetLayeredWindowAttributes(h, 0, 0, 2)) return true;
-    Unveil(h); return false;
+    if (SetLayeredWindowAttributes(h, 0, 0, 2)) { SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x13); return true; }   // over everything, where nobody sees it: Claude's page stands still while other windows cover it
+    Unveil(h, IntPtr.Zero); return false;
   }
-  public static void Unveil(IntPtr h) { // solid again; the layer itself stays, as taking it off can leave a black window
+  // Solid again, after going back to its place: under the window it was under before, or else under all of them. The layer itself stays, as taking it off can leave a black window.
+  public static void Unveil(IntPtr h, IntPtr under) {
+    if (!Veiled(h)) return; SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x13);
+    SetWindowPos(h, under != IntPtr.Zero && under != h && Shown(under) && (GetWindowLong(under, -20) & 8) == 0 ? under : new IntPtr(1), 0, 0, 0, 0, 0x13); Solid(h);
+  }
+  static void Solid(IntPtr h) {
     IntPtr p = GetProp(h, Mark); if (p == IntPtr.Zero) return;
     SetLayeredWindowAttributes(h, 0, 255, 2);
     if ((p.ToInt64() & 0x20) == 0) SetWindowLong(h, -20, GetWindowLong(h, -20) & ~0x20);
@@ -134,7 +139,7 @@ public static class Hc {
   public static void Unseen(IntPtr h) {
     if (!IsIconic(h)) return;
     big = (Place(h).Flags & 2) != 0 ? h : IntPtr.Zero;
-    ShowWindow(h, 4); SetWindowPos(h, new IntPtr(1), 0, 0, 0, 0, 0x13);
+    ShowWindow(h, 4); SetWindowPos(h, new IntPtr(Veiled(h) ? -1 : 1), 0, 0, 0, 0, 0x13);
   }
   public static void PutAway(IntPtr h) { ShowWindow(h, 0); }   // Claude was closed to the clock: back to that
   public static bool Over(IntPtr h) { SPOT p; return GetCursorPos(out p) && GetAncestor(WindowFromPoint(p), 2) == h; }
@@ -143,7 +148,7 @@ public static class Hc {
     if (big == h) { PLACE p = Place(h); p.Flags |= 2; p.Show = 2; IntPtr f = GetForegroundWindow(); SetWindowPlacement(h, ref p); if (f != h && GetForegroundWindow() == h) SetForegroundWindow(f); big = IntPtr.Zero; }
   }
   public static void Reveal(IntPtr h) {
-    Unveil(h); if (big == h) { ShowWindow(h, 3); big = IntPtr.Zero; } Front(h);
+    if (Veiled(h)) { SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x13); Solid(h); } if (big == h) { ShowWindow(h, 3); big = IntPtr.Zero; } Front(h);
   }
 
   [ComImport, Guid("56FDF342-FD6D-11d0-958A-006097C9A090"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ITaskbarList { void HrInit(); void AddTab(IntPtr h); void DeleteTab(IntPtr h); void ActivateTab(IntPtr h); void SetActiveAlt(IntPtr h); }
@@ -179,7 +184,7 @@ public static class Hc {
   // If Claude jumped in front, give the front back.
   public static void KeepBack(IntPtr claude, IntPtr before, bool lower, IntPtr above) {
     if (before == claude || GetForegroundWindow() != claude) return;
-    if (lower) SetWindowPos(claude, new IntPtr(1), 0, 0, 0, 0, 0x13); Back(before, claude);
+    bool veiled = Veiled(claude); if (lower && !veiled) SetWindowPos(claude, new IntPtr(1), 0, 0, 0, 0, 0x13); Back(before, claude); if (veiled) { SetWindowPos(claude, new IntPtr(-1), 0, 0, 0, 0, 0x13); return; }
     if (!lower && above != IntPtr.Zero && Shown(above)) SetWindowPos(claude, above, 0, 0, 0, 0, 0x13);
   }
   // The nearest window that lies over this one, so that it can go back to its place among them.
@@ -621,7 +626,7 @@ function Stage-On($h, $fore, $opened) { # fore: what was in front before; opened
   if ($script:stage -and $script:stage.h -ne $h) { Stage-Off $false }
   if (-not $script:stage) {
     if (-not $fore) { $fore = [Hc]::Foreground() }; $view = $(if ($opened) { 0 } else { [Hc]::InView($h) })
-    $script:stage = @{ h = $h; keep = $view -ge .25; away = $script:wasAway; iconic = [bool]($opened -or [Hc]::Iconic($h)); front = ($fore -eq $h); held = ($fore -eq $h); before = $fore; home = ''; draft = ''; jumped = 0; jumps = 0; inBar = $false; above = $(if ($view -ge .25) { [Hc]::Above($h) } else { [IntPtr]::Zero }) }
+    $script:stage = @{ h = $h; keep = $view -ge .25; away = $script:wasAway; iconic = [bool]($opened -or [Hc]::Iconic($h)); front = ($fore -eq $h); held = ($fore -eq $h); before = $fore; home = ''; draft = ''; jumped = 0; jumps = 0; inBar = $false; above = $(if ($opened -or [Hc]::Iconic($h)) { [IntPtr]::Zero } else { [Hc]::Above($h) }) }
     $script:wasAway = $false; Say 'note' ('Claude''s window: ' + $(if ($script:stage.keep) { 'in view, so it stays there' } elseif ($script:stage.away) { 'closed to the clock' } elseif ($script:stage.iconic) { 'minimized' } else { 'behind other windows' }))
     [Hc]::WakeAccessibility($h)
   }
@@ -644,7 +649,7 @@ function Stage-Off($show) {
   if ($show) { [Hc]::Reveal($s.h); return }
   # who should have the front afterwards: whatever the person is in by now, or else what they were in before
   $fore = [Hc]::Foreground(); $to = $(if (-not (Ours $fore $s.h)) { $fore } elseif (-not $s.front) { $s.before } else { [IntPtr]::Zero }); if ($to -eq [Bar]::Handle) { $to = [IntPtr]::Zero }
-  if ($s.iconic) { Give-Front $s $to; if ($s.away) { [Hc]::PutAway($s.h) } else { [Hc]::Tuck($s.h) }; [Hc]::Unveil($s.h); Give-Front $s $to; return }
+  if ($s.iconic) { Give-Front $s $to; if ($s.away) { [Hc]::PutAway($s.h) } else { [Hc]::Tuck($s.h) }; [Hc]::Unveil($s.h, $s.above); Give-Front $s $to; return }
   if ($s.home -and (Page-Url $s.h) -ne $s.home) {
     $soft = Press-Chat $s.h $s.home; if (-not $soft) { Open-Link $s.home }
     for ($i = 0; $i -lt 45; $i++) {
@@ -656,7 +661,7 @@ function Stage-Off($show) {
     if ($s.draft) { Start-Sleep -Milliseconds 300; if (-not (Box-Words $s.h)) { [void](Fill-Box $s.h $s.draft) } }
     if ($to -ne [IntPtr]::Zero) { for ($i = 0; $i -lt 5; $i++) { Start-Sleep -Milliseconds 80; Give-Front $s $to } }
   }
-  Give-Front $s $to; [Hc]::Unveil($s.h)
+  Give-Front $s $to; [Hc]::Unveil($s.h, $s.above)
   if ($to -eq [IntPtr]::Zero -and $s.front) { [void][Hc]::Front($s.h) }
 }
 function Ours($f, $h) { $f -eq $h -or $f -eq [Bar]::Handle -or $f -eq [IntPtr]::Zero }
@@ -664,7 +669,7 @@ function Give-Front($s, $to) {
   if ($to -eq [IntPtr]::Zero) { if (-not $s.front) { [Hc]::KeepBack($s.h, $to, -not $s.keep, $s.above) }; return }      # nowhere to go back to: the next window, never Claude
   $f = [Hc]::Foreground(); if ($f -eq $s.h) { [Hc]::KeepBack($s.h, $to, -not $s.keep, $s.above) } elseif ((Ours $f $s.h) -and $f -ne $to) { [void][Hc]::Back($to, $s.h) } }
 function Let-Go($h) { if ($script:stage) { return }; if ($script:wasAway -and $h) { $f = [Hc]::Foreground(); [Hc]::PutAway($h); if ($f -eq $h) { [void][Hc]::Back([IntPtr]::Zero, $h) } }; $script:wasAway = $false; Uncover-All }   # it was made see-through before it came up, but nothing is going to be done with it
-function Uncover-All { foreach ($o in [Hc]::Windows()) { if ([Hc]::Veiled($o.Handle)) { [Hc]::Unveil($o.Handle); Say 'note' 'put a hidden Claude window back' } } }
+function Uncover-All { foreach ($o in [Hc]::Windows()) { if ([Hc]::Veiled($o.Handle)) { [Hc]::Unveil($o.Handle, [IntPtr]::Zero); Say 'note' 'put a hidden Claude window back' } } }
 # Claude came to the front: by itself just after something was done to it, or because the person wants to see it?
 function Mind-Front($since) {
   [Hc]::Watch()
@@ -731,7 +736,7 @@ function Find-Claude($want) {
   try { Open-Link $go } catch { Uncover-All; return $null }; $c = [Diagnostics.Stopwatch]::StartNew()   # no Claude on this PC
   while ($c.ElapsedMilliseconds -lt 45000) { if (Quit) { # it is still coming up: wait for it, so it can be put away again before anyone sees it
       if ($hid) { while ($c.ElapsedMilliseconds -lt 8000 -and -not [Hc]::Urgent -and -not (Claude-Main)) { Start-Sleep -Milliseconds 100 }; Start-Sleep -Milliseconds 300; Let-Go $hid.Handle }; return $null }
-    Start-Sleep -Milliseconds 120; $w = Claude-Main; if ($w) { if ($hid -and $hid.Handle -ne $w.Handle) { [Hc]::Unveil($hid.Handle); $script:wasAway = $false }; return $w.Handle } }
+    Start-Sleep -Milliseconds 120; $w = Claude-Main; if ($w) { if ($hid -and $hid.Handle -ne $w.Handle) { [Hc]::Unveil($hid.Handle, [IntPtr]::Zero); $script:wasAway = $false }; return $w.Handle } }
   $script:wasAway = $false; Uncover-All; return $null
 }
 
