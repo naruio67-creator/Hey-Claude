@@ -152,7 +152,7 @@ const answer = (tag, text, ready) => {
   if (tag === 'limit') { outOf(text); return; }
   if (tag === 'startup') { startupReply?.(text); return; }
   const waits = !mode.type;   // talking: a soft low note now, the go-ahead chime when Claude can hear
-  if (tag === 'go') { busyAt = Date.now(); if (waits && !early) { write(true); early = true; } waits ? chime(LOW) : chime(); heard(); return; }
+  if (tag === 'go') { busyAt = Date.now(); if (waits && !early) { write(true); early = true; openEars(); } waits ? chime(LOW) : chime(); heard(); return; }
   if (tag === 'note') return;
   if (tag === 'check') { const [name, ok, more] = text.split('|'); result(name, ok === 'ok', more); return; }
   if (tag === 'checked') { checkDone?.(); return; }
@@ -160,13 +160,13 @@ const answer = (tag, text, ready) => {
   if (tag === 'nostop') { trouble('HC-18|I could not hang up. Press Stop in Claude\'s message box, so it stops listening.'); return; }
   if (tag === 'taskbar') { error('HC-17', 'Could not take the app off the taskbar: ' + text); return; }
   if (tag === 'pace') { set.pad = Math.max(200, Math.min(2000, set.pad + (text === 'slower' ? 400 : -100))); keep(); return; }   // learns the shortest wait that loses nothing
-  if (tag === 'missed') { error('HC-12', 'Claude did not pick up what was said'); chime(); write(true); return; }
+  if (tag === 'missed') { error('HC-12', 'Claude did not pick up what was said'); chime(); write(false); write(true); return; }
   if ((tag === 'ok' && !/already/.test(text) || tag === 'already') && waits) chime();   // already in a voice chat: then Claude hears you too. Talking already? Then no chime through your words
   if (early && tag !== 'ok') write(false);
   busyAt = 0;
   if (tag === 'skip') { $('last').textContent = 'Heard you, but stayed quiet because ' + (text || 'an app') + ' was full screen.'; settle(); return; }
   if (tag === 'ok' && set.out) { set.out = 0; keep(); }   // it works again
-  if (tag === 'ok' && !mode.type) { talking = 'voice'; write(true); }
+  if (tag === 'ok' && !mode.type) { talking = 'voice'; if (early) early = false; else write(true); }   // already writing along since "Hey Claude"? Then it just goes on
   if (tag === 'already') $('last').textContent = 'You were already in a voice chat with Claude, so I left it alone.';
   if (tag === 'ok' || tag === 'already' || tag === 'opened') { trouble(''); settle(); return; }
   settle(); if (mode.show === 'quiet' && /^(pressed|nobutton|nosend|nowindow|error)$/.test(tag)) chime(SORRY);
@@ -203,7 +203,7 @@ const wake = async (byVoice, score, same) => {
   busyAt = Date.now(); note((byVoice ? 'heard the phrase, score ' + score.toFixed(2) + (same != null ? ', voice match ' + same.toFixed(2) : '') : 'started by hand') + ', ' + ({ bar: 'pop-up', quiet: 'background', full: 'full Claude' })[mode.show] + (mode.type ? ', typing' : '') + (set.fresh ? ', new chat' : ', same chat'));
   if (byVoice) $('last').textContent = 'Last heard at ' + clock() + '.';
   if (live) say('live', 'Opening Claude');
-  if (!mode.type) { write(true, byVoice); early = true; }   // what you say from here on is not lost, also while Claude is still getting ready
+  if (!mode.type) { write(true, byVoice); early = true; openEars(); }   // what you say from here on is not lost, also while Claude is still getting ready
   try { await order('wake ' + (set.fresh ? 'new' : 'current') + ' ' + (byVoice && set.quiet ? 'skipfull' : 'no') + ' ' + mode.show + ' ' + (mode.type ? 'type' : 'talk') + ' ' + set.pad); }
   catch (e) {
     note(String(e.message)); busyAt = 0; settle();
@@ -241,11 +241,12 @@ const openEars = () => { if (ears) return; try {
   ears = new Worker('ears.js', { type: 'module' }); const lost = t => { note('careful ears: ' + t); tell('ears off'); ears?.terminate(); ears = null; };
   ears.onerror = e => lost(e.message || 'did not start');
   ears.onmessage = ({ data: m }) => {
-    if (m.type === 'awake') { note('careful ears ready, ' + m.ms + ' ms'); tell('ears on'); }
+    if (m.type === 'awake') { if (m.ms > 50) note('careful ears ready, ' + m.ms + ' ms'); }
+    else if (m.type === 'asleep') { ears?.terminate(); ears = null; }   // not needed for a while: the memory goes back to Windows
     else if (m.type === 'heard') { if (m.id !== earId || !(talking === 'voice' || early)) return; const t = (behind ? afterPhrase(m.text, rough) : m.text).replace(/[\u2018\u2019]/g, "'").replace(/[^\x20-\x7e]/g, '').trim(); if (t) tell('words= ' + t); }
     else if (m.type === 'error') lost(m.text);
   };
-  ears.postMessage({});
+  ears.postMessage({}); tell('ears on');
 } catch (e) { note('careful ears: ' + e.message); ears = null; } };
 // The careful text starts with "Hey Claude" itself, sometimes spelled in odd ways ("He called", "Hey, cords"). This gives back what comes after it.
 const NAME = /^(claude?s?|clau?d\w*|clawe?d|clod\w*|clouds?|cloths?|clothes|clot|clyde|call(ed|s)?|cords?|courts?|chords?|coach|quads?|quote|lord|card|cod|code|glad|club|clock|claws?)$/, ONE = /^(hey|hay|a|ac|pac|ay)(claude?\w*|clawe?d|clod|cloud|cord|court)s?$/, HEY = /^(hey|hay|he|hi|a|ay|eh|pay|i|okay|ok|aye|they|day|say|hate)$/;
@@ -313,7 +314,7 @@ const turnOn = async () => {
     if (p['full-access'] !== 'granted') { say('bad', 'Needs your OK'); needAccess(); return; }
     if (set.keys) useKeys(true);
     startHelper().then(h => h.isReady).then(() => bootState('state'), e => note(e.message));
-    await startEngine(); await startMic(); setTimeout(openEars, 2500);
+    await startEngine(); await startMic();
     live = true; settle(); note('listening'); tuckAfterSignIn();
   } catch (e) {
     note(e.name + ' ' + e.message); stopMic();

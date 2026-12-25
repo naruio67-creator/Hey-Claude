@@ -28,7 +28,7 @@ async function hear(x) { // 16 kHz sound in, text out
 const words = ids => { const b = []; for (const i of ids) if (tokens[i]) b.push(...tokens[i]); return new TextDecoder().decode(Uint8Array.from(b)).replace(/\u2581/g, ' ').replace(/<<?[\w/]+>?>/g, '').replace(/\s+/g, ' ').trim(); };   // the pieces are kept as base64
 let queue = Promise.resolve();
 self.onmessage = ({ data: m }) => { queue = queue.then(async () => {
-  clearTimeout(sleep); sleep = setTimeout(() => { if (coming) { const a = enc, b = dec; coming = null; enc = dec = null; a?.release(); b?.release(); } }, 600000);   // ten minutes without a talk: give the memory back
+  clearTimeout(sleep); sleep = setTimeout(() => self.postMessage({ type: 'asleep' }), 600000);   // ten minutes without a talk: the page closes this, which gives the memory back
   const t = performance.now(); try { await wakeUp(); if (!m.sound) return self.postMessage({ type: 'awake', ms: Math.round(performance.now() - t) }); const text = await hear(m.sound); self.postMessage({ type: 'heard', id: m.id, text, ms: Math.round(performance.now() - t) }); }
   catch (e) { self.postMessage({ type: 'error', id: m.id, text: String(e && e.message || e) }); }
 }); };

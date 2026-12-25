@@ -658,6 +658,7 @@ function Fill-Box($handle, $text) { # puts the words in without needing the keyb
   try { if (-not $e.TryGetCurrentPattern($VP, [ref]$p) -or $p.Current.IsReadOnly) { return $false }; $p.SetValue($text); return $true } catch { return $false }
 }
 function Focus-Box($handle) { $e = Find-Box $handle; if ($e) { try { $e.SetFocus() } catch { } } }
+function Focus-Sure($handle) { $e = Find-Box $handle; if (-not $e) { return }; try { $e.SetFocus() } catch { }; for ($i = 0; $i -lt 10; $i++) { Start-Sleep -Milliseconds 25; try { if ($e.Current.HasKeyboardFocus) { return } } catch { } } }      # it takes a moment before the box really has the keyboard
 function Squash($t) { ([string]$t) -replace '\s+', '' }
 
 # ---- the stage: Claude's window while the pop-up works. Out of sight meanwhile, and put back the way it was after ----
@@ -785,7 +786,7 @@ function Find-Claude($want) {
 # Its microphone button shows right after the press, but Claude only hears you once its Stop button and "Listening" are there. Words said in between are lost, so only then is it ready.
 $unsure = 0
 function Start-Voice($h, $ms) { # presses the voice button and waits until Claude listens. Says how it went.
-  $c = [Diagnostics.Stopwatch]::StartNew(); $presses = 0; $at = 0; $b = @(); $mic = 0; $stop = 0; $listen = 0; $mute = $false; $muteAt = 0; $late = $(if ($script:unsure) { 1500 } else { 3500 }); [Sound]::Follow(@(Claude-Ids)); [Sound]::Mark()
+  $c = [Diagnostics.Stopwatch]::StartNew(); $presses = 0; $at = 0; $b = @(); $mic = 0; $stop = 0; $listen = 0; $mute = $false; $muteAt = 0; $again = 0; $late = $(if ($script:unsure) { 1500 } else { 3500 }); [Sound]::Follow(@(Claude-Ids)); [Sound]::Mark()
   while ($c.ElapsedMilliseconds -lt $ms) {
     Hold-Back; if (Quit) { return @{ how = 'quit'; names = ''; mute = $mute } }
     try { $b = @(Buttons $h $isPressable) } catch { Start-Sleep -Milliseconds 200; continue }
@@ -793,8 +794,8 @@ function Start-Voice($h, $ms) { # presses the voice button and waits until Claud
       $n = $c.ElapsedMilliseconds; if (-not $mic) { $mic = $n }
       if (-not $mute) { # off from before? on it goes. You are talking already? Then off, until you are done: half a sentence is worse than none, and the app passes on the whole one
         $m = Pick $b $mutedNames $null; if ($m) { Press $m; Start-Sleep -Milliseconds 300; continue }
-        if ((Said-Enough ([Hc]::Words)) -and [Hc]::WordsAgo -lt 900) { $m = Pick $b $liveNames $null; if ($m -and $m.On) { try { Press $m; $mute = $true; $muteAt = $c.ElapsedMilliseconds } catch { } } }
-      }
+        if (Said-Enough ([Hc]::Words)) { $m = Pick $b $liveNames $null; if ($m -and $m.On) { try { Press $m; $mute = $true; $muteAt = $c.ElapsedMilliseconds; $again = 0 } catch { } } }
+      } elseif ($again -lt 2 -and $c.ElapsedMilliseconds - $muteAt -gt 350) { $m = Pick $b $liveNames $null; if ($m -and $m.On) { $again++; $muteAt = $c.ElapsedMilliseconds; try { Press $m } catch { } } }   # that press did not count
       $raw = Box-Raw $h; $busy = $raw -match '^(connecting|starting|loading|getting ready|one moment)' -or [bool](Pick $b @('^(connecting|starting|loading)') $null)
       if (-not $stop -and (Pick $b $stopNames 'response|generat|shar')) { $stop = $n }; if (-not $listen -and $raw -match '^listening') { $listen = $n }
       $sure = -not $busy -and ($stop -or $listen)
@@ -833,7 +834,7 @@ function Pass-On($h, $text) {
       $go = $null; try { $go = Pick @(Buttons $h) @('^send( message)?$') $null } catch { }
       if ($go -and $go.On -and $way -ne 'the button') { Press $go; $way = 'the button'; $sentAt = $n }
       elseif ($n -gt 220 -and $enter -lt 2) { # in voice mode Stop sits where the send button would be: then Enter sends it, for which Claude needs the keyboard for a moment
-        if ([Hc]::Front($h)) { Focus-Box $h; Start-Sleep -Milliseconds 50; if ([Hc]::PressKey($h, 0x0D)) { $enter++; $way = 'Enter'; $sentAt = $c.ElapsedMilliseconds } }; Hold-Back
+        if ([Hc]::Front($h)) { Focus-Sure $h; if ([Hc]::PressKey($h, 0x0D)) { $enter++; $way = 'Enter'; $sentAt = $c.ElapsedMilliseconds } }; Hold-Back
       }
     }
     [void](Fill-Box $h ''); Say 'note' ('passing it on did not work' + $(if ($way) { ' with ' + $way }) + '; buttons: ' + (Names @(Buttons $h)))
@@ -995,6 +996,7 @@ function Begin-Voice($mode, $view, $skipFull, $pad) {
   if ($got.how -ne 'on') { if ($got.how -eq 'pressed') { [void](Hang-Up $h) }; $m = Limit-Seen $h; [Bar]::Hide(); Stage-Off $false; if ($m) { Limited $m } else { Say $got.how $got.names }; return }
   $early = $got.mute -or (Said-Enough ([Hc]::Words)); if (-not $early) { Keep-Loud; Start-Sleep -Milliseconds $(if ($got.sure) { 120 } else { [Math]::Max(500, $pad) }); $early = Said-Enough ([Hc]::Words) }
   $script:talk = New-Talk $h $view; $script:talk.early = $early; $script:talk.mute = $got.mute; $script:talk.sure = $got.sure; [Bar]::State('listen'); if ($early) { [Bar]::You(([Hc]::Words), $true) }; if ($mode -ne 'new' -and $script:lost) { [Bar]::Hint('I could not open your last chat, so this is a new one') }
+  if (-not $early -and [Hc]::Words) { Guess-Words ([Hc]::Words) }
   Say 'ok' ([string]$c.ElapsedMilliseconds + ' ms' + $(if ($early) { ', you were talking already' })); Say 'note' ('voice: ' + $got.when + ' ms'); if ($early) { Keep-Loud }
 }
 # What the person can say instead of pressing something. Only a whole sentence counts, so "thank you for the tip about pipes" does not.
@@ -1109,7 +1111,7 @@ function Follow-Voice {
   }
   if ($t.ask) { return }
   # you spoke, but Claude never wrote it down: the app passes on what it heard itself
-  if ($t.spoke -and -not $t.live -and $now - $t.spoke -gt 2000 -and (Said-All) -and (Said-Enough ([Hc]::Words) $true)) {
+  if ($t.spoke -and -not $t.live -and $now - $t.spoke -gt 2600 -and (Said-All) -and (Said-Enough ([Hc]::Words) $true)) {
     Say 'note' ('missed: you started ' + ($t.began - $t.ready) + ' ms after ready'); if ($t.opening -and -not $t.sure) { Say 'pace' 'slower' }; if (Hand-Over $t $now 'Claude had not written them down') { return }
   }
   # nothing going on: the line runs out, then it hangs up
