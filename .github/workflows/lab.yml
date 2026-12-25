@@ -50,6 +50,9 @@ jobs:
         with: { sparse-checkout: lab, sparse-checkout-cone-mode: true }
       - uses: actions/download-artifact@v4
         with: { path: all, pattern: 'part-*', merge-multiple: true }
-      - run: node lab/table.mjs all | tee all/table.txt
+      - run: |
+          echo '@@ table'
+          node lab/table.mjs all | tee all/table.txt
+          echo '@@ end'
       - uses: actions/upload-artifact@v4
         with: { name: lab, path: all }

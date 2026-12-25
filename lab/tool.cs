@@ -93,7 +93,12 @@ static class Tool {
   static void Send(params INPUT[] k) { if (SendInput((uint)k.Length, k, 40) != k.Length) throw new Exception("Windows did not take the input"); }
   static INPUT Mouse(int x, int y, uint f) { INPUT i = new INPUT(); i.dx = (int)Math.Round(x * 65535.0 / (GetSystemMetrics(0) - 1)); i.dy = (int)Math.Round(y * 65535.0 / (GetSystemMetrics(1) - 1)); i.mflags = f; return i; }
   static INPUT Key(int vk, bool up) { INPUT i = new INPUT(); i.type = 1; i.vk = (ushort)vk; i.scan = (ushort)MapVirtualKeyW((uint)vk, 0); i.kflags = up ? 2u : 0; return i; }
-  static void Click(int x, int y) { Send(Mouse(x, y, 0x8001)); Thread.Sleep(30); Send(Mouse(x, y, 0x8001), Mouse(x, y, 2)); Thread.Sleep(30); Send(Mouse(x, y, 4)); }
+  static string Click(int x, int y) { // returns what was under the pointer when it was pressed
+    Send(Mouse(x, y, 0x8001)); Thread.Sleep(30); PT p; GetCursorPos(out p); IntPtr h = GetAncestor(WindowFromPoint(p), 2); uint pid; GetWindowThreadProcessId(h, out pid); string on = p.X + "," + p.Y + " on " + Proc(pid) + "/" + Cls(h) + "/" + Text(h);
+    Send(Mouse(x, y, 0x8001), Mouse(x, y, 2)); Thread.Sleep(30); Send(Mouse(x, y, 4)); return on; }
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out PT p);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(PT p);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
   static void Tap(int vk, bool shift, bool ctrl) { if (ctrl) Send(Key(0x11, false)); if (shift) Send(Key(0x10, false)); Send(Key(vk, false)); Thread.Sleep(8); Send(Key(vk, true)); if (shift) Send(Key(0x10, true)); if (ctrl) Send(Key(0x11, true)); }
   static Point Frame(IntPtr h, int want) { // the middle of the minimize or close button, or of the title, as Windows itself sees it
     RECT r; GetWindowRect(h, out r); foreach (int down in new int[] { 16, 12, 20, 24, 9, 30 }) { int a = 0, b = 0; for (int x = r.R - 2; x > r.L + 60; x -= 3) { IntPtr v; int y = r.T + down; SendMessageTimeout(h, 0x84, IntPtr.Zero, new IntPtr((y << 16) | (x & 0xffff)), 2, 400, out v); if (v.ToInt64() == want) { if (a == 0) a = x; b = x; if (want == 2 && a - b > 60) break; } else if (a != 0) break; } if (a != 0) return new Point((a + b) / 2, r.T + down); }
@@ -104,9 +109,9 @@ static class Tool {
     switch (a[0]) {
       case "now": return latest;
       case "look": return Look();
-      case "click": Click(int.Parse(a[1]), int.Parse(a[2])); return "ok";
+      case "click": return Click(int.Parse(a[1]), int.Parse(a[2]));
       case "move": Send(Mouse(int.Parse(a[1]), int.Parse(a[2]), 0x8001)); return "ok";
-      case "frame": { Point p = Frame(Win(a[1]), a[2] == "close" ? 20 : a[2] == "min" ? 8 : 2); Click(p.X, p.Y); return p.X + " " + p.Y; }
+      case "frame": { Point p = Frame(Win(a[1]), a[2] == "close" ? 20 : a[2] == "min" ? 8 : 2); return Click(p.X, p.Y); }
       case "client": { PT p = new PT(); ClientToScreen(Win(a[1]), ref p); return p.X + " " + p.Y; }
       case "place": { IntPtr h = Win(a[1]); if (IsIconic(h)) ShowWindow(h, 4); SetWindowPos(h, IntPtr.Zero, int.Parse(a[2]), int.Parse(a[3]), int.Parse(a[4]), int.Parse(a[5]), 0x14); return "ok"; }
       case "keys": foreach (char c in rest) { short v = VkKeyScanW(c); if (v == -1) throw new Exception("no key for " + c); Tap(v & 0xff, (v & 0x100) != 0, false); Thread.Sleep(22); } return "ok";
