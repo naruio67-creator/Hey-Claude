@@ -5,10 +5,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 // ---- what the person chose, kept on this PC ----
 const KEY = 'hey-claude';
 let kept = {}; try { kept = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
-const set = Object.assign({ on: false, quiet: true, fresh: true, chime: true, mic: '', ease: 5, only: false, print: null, show: 'bar', type: false, tray: true, pad: 700, solid: 70, size: 100, spot: '', chat: '', hang: 6, keys: true, theme: 'dark', simple: true }, kept);
-const paintRows = () => { root.classList.toggle('simple', set.simple); $('lookNow').textContent = { dark: 'Dark', light: 'Light' }[set.theme] || 'Same as Windows'; $('chatsNow').textContent = set.fresh ? 'New each time' : 'Same chat'; $('voiceNow').textContent = set.only ? 'Only me' : 'Anyone'; };   // three tabs or five, and what each row in Settings is now
-const keep = () => { paintRows(); try { localStorage.setItem(KEY, JSON.stringify(set)); } catch {} };
-paintRows();
+const set = Object.assign({ on: false, quiet: true, fresh: true, chime: true, mic: '', ease: 5, only: false, print: null, show: 'bar', type: false, tray: true, pad: 700, solid: 70, size: 100, spot: '', chat: '', hang: 6, keys: true, theme: 'dark' }, kept);
+const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(set)); } catch {} };
 
 // ---- dark, light, or whatever Windows uses ----
 const windowsLight = matchMedia('(prefers-color-scheme:light)'), isLight = () => set.theme === 'light' || set.theme === 'auto' && windowsLight.matches;
@@ -31,25 +29,21 @@ const past = new Array(24).fill(0), calm = matchMedia('(prefers-reduced-motion:r
 const lean = v => { past.unshift(v); past.pop(); if (calm.matches) return; letters.forEach((b, i) => { b.style.fontWeight = Math.round(200 + 600 * past[i]); }); $('power').style.setProperty('--v', v.toFixed(2)); };
 
 // ---- screens ----
-const above = p => !set.simple && /^(popup|voice)$/.test(p.id) ? '' : p.dataset.up || '', shown = () => document.querySelector('.screen[data-on]');   // the page it belongs to; Pop-up and Voice belong to none when they have their own tabs
 const go = to => {
-  const page = $(to), was = shown(); let tab = page; while (above(tab)) tab = $(above(tab));
-  for (const s of document.querySelectorAll('.screen')) { s.hidden = s !== page; s.toggleAttribute('data-on', s === page); }
-  for (const b of $('nav').children) b.dataset.to === tab.id ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+  for (const s of document.querySelectorAll('.screen')) { s.hidden = s.id !== to; s.toggleAttribute('data-on', s.id === to); }
+  for (const b of $('nav').children) b.dataset.to === to ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   $('screens').scrollTop = 0;
-  if (above(page) === was.id) page.querySelector('.back').focus(); else if (above(was) === to) page.querySelector('[data-to=' + was.id + ']').focus();   // going in: the back arrow; coming back: the row you came from
 };
-$('app').onclick = e => { const b = e.target.closest('[data-to]'); if (b) go(b.dataset.to); };
-addEventListener('keydown', e => { const up = above(shown()); if (e.key === 'Escape' && up) go(up); });
+$('nav').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dataset.to); };
 const fill = e => e.style.setProperty('--at', (e.value - e.min) / (e.max - e.min) * 100 + '%');
 const clock = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 const say = (mode, text) => { root.classList.toggle('live', mode === 'live'); root.classList.toggle('bad', mode === 'bad'); $('stateText').textContent = text; };
 let heardTimer; const heard = () => { root.classList.add('heard'); clearTimeout(heardTimer); heardTimer = setTimeout(() => root.classList.remove('heard'), 1800); };
-const VERSION = '4.0', BUILT = '2026-12-24';
+const VERSION = '3.3', BUILT = '2026-12-24';
 let errors = []; try { errors = JSON.parse(localStorage.getItem(KEY + '-errors')) || []; } catch {}
 const error = (code, text) => { errors.push({ code, text, at: new Date().toLocaleString(), v: VERSION }); errors = errors.slice(-12); try { localStorage.setItem(KEY + '-errors', JSON.stringify(errors)); } catch {} paintErrors(); };
-const paintErrors = () => { const e = errors.at(-1); $('version').textContent = 'Version ' + VERSION + ' for Windows'; $('updatesNow').textContent = VERSION; $('lastError').textContent = e ? 'Last error: ' + e.code + ', ' + e.at : 'No errors so far'; $('clear').hidden = !e; };
+const paintErrors = () => { const e = errors.at(-1); $('version').textContent = 'Version ' + VERSION + ' for Windows'; $('lastError').textContent = e ? 'Last error: ' + e.code + ', ' + e.at : 'No errors so far'; $('clear').hidden = !e; };
 $('clear').onclick = () => { errors = []; try { localStorage.removeItem(KEY + '-errors'); } catch {} paintErrors(); };
 const trouble = (text, label, act) => {
   let code = ''; if (text) { [code, text] = text.split('|'); error(code, text); }
@@ -89,8 +83,8 @@ $('forget').onclick = () => { recent = []; keepRecent(); paintRecent(); };
 // ---- icon: two tall sound bars and a short one, which also make an H ----
 const icon = on => {
   const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
-  g.fillStyle = on ? '#cda3f5' : '#5f4a7c'; g.beginPath(); g.roundRect(8, 8, 240, 240, 56); g.fill();
-  g.fillStyle = on ? '#25103a' : '#c2b1d3'; for (const [x, y, h] of [[60, 52, 152], [109, 104, 48], [158, 52, 152]]) { g.beginPath(); g.roundRect(x, y, 38, h, 19); g.fill(); }
+  g.fillStyle = on ? '#ff8fa3' : '#8f7aa8'; g.beginPath(); g.roundRect(8, 8, 240, 240, 56); g.fill();
+  g.fillStyle = '#1a0f1f'; for (const [x, y, h] of [[60, 52, 152], [109, 104, 48], [158, 52, 152]]) { g.beginPath(); g.roundRect(x, y, 38, h, 19); g.fill(); }
   return c.toDataURL('image/png');
 };
 
@@ -314,7 +308,7 @@ $('teachDo').onclick = $('again').onclick = teach; $('teachLater').onclick = () 
 // ---- starting with Windows ----
 const bootState = async what => {
   const r = new Promise(ok => { startupReply = ok; }); await order('startup ' + what); const s = await Promise.race([r, wait(15000).then(() => 'slow')]); startupReply = null;
-  $('boot').checked = s === 'on'; $('bootNote').textContent = s === 'missing' && !error('HC-13', 'No Start menu shortcut found for starting with Windows') ? 'Could not find this app in the Start menu. Pin it there first, then try again' : ''; return s;
+  $('boot').checked = s === 'on'; $('bootNote').textContent = s === 'missing' && !error('HC-13', 'No Start menu shortcut found for starting with Windows') ? 'Could not find this app in the Start menu. Pin it there first, then try again' : 'Ready every time you sign in'; return s;
 };
 $('boot').onchange = e => bootState(e.target.checked ? 'on' : 'off').catch(x => { e.target.checked = !e.target.checked; note(x.message); needAccess(); });
 // Opened by Windows at sign-in? Then step out of the way, once.
@@ -329,7 +323,7 @@ const tuckAfterSignIn = async () => {
 // ---- Ctrl + Shift + Space ----
 const KEYS = 'Control+Shift+Space'; let keysOn = false;
 const useKeys = async ask => {
-  const s = $('keysNote'), base = ''; s.textContent = base; $('keys').checked = set.keys;
+  const s = $('keysNote'), base = 'Press it again to close'; s.textContent = base; $('keys').checked = set.keys;
   if (!desk?.globalShortcut) return; if (!set.keys) { keysOn = false; desk.globalShortcut.unregister(KEYS).catch(() => {}); return; } if (keysOn) return;
   try {
     let p = await desk.permissions.state('shortcuts'); if (p === 'prompt' && ask) p = (await desk.permissions.request(['shortcuts'])).shortcuts;
@@ -385,7 +379,7 @@ for (const r of document.getElementsByName('how')) r.onchange = () => { set.type
 for (const r of document.getElementsByName('theme')) r.onchange = () => { set.theme = r.value; keep(); desk?.theme?.(set.theme); paintTheme(); tell(look()); };
 windowsLight.onchange = () => { paintTheme(); tell(look()); };
 const paintBar = () => { $('bar').style.setProperty('--see', set.solid / 100); $('bar').style.setProperty('--big', Math.min(1.3, set.size / 100)); };
-for (const id of ['quiet', 'fresh', 'chime', 'tray', 'simple']) { $(id).checked = set[id]; $(id).onchange = e => { set[id] = e.target.checked; keep(); if (id === 'chime' && set.chime) chime(); if (id === 'tray') order('tray ' + (set.tray ? 'on' : 'off')).catch(x => note(x.message)); }; }
+for (const id of ['quiet', 'fresh', 'chime', 'tray']) { $(id).checked = set[id]; $(id).onchange = e => { set[id] = e.target.checked; keep(); if (id === 'chime' && set.chime) chime(); if (id === 'tray') order('tray ' + (set.tray ? 'on' : 'off')).catch(x => note(x.message)); }; }
 for (const id of ['solid', 'size']) { $(id).value = set[id]; fill($(id)); $(id).oninput = e => { set[id] = +e.target.value; keep(); fill(e.target); paintBar(); order(look()).catch(x => note(x.message)); if (!talking) order('place').catch(() => {}); }; }
 paintBar();
 const paintHang = () => { $('hang').value = set.hang; fill($('hang')); $('hangText').textContent = set.hang + ' seconds'; };
@@ -408,7 +402,7 @@ const boot = async () => {
     return offer(st);
   }
   desk.app.dock.setIcon(icon(true)).catch(() => {});
-  desk.window.setOptions({ width: 900, height: 700, minWidth: 340, minHeight: 480, backgroundColor: '#26173a' }).then(async r => { if (r.reloading || set.wide) return; if (innerWidth < 780) await desk.window.place({ anchor: 'center', width: 900, height: 700 }); set.wide = true; keep(); }).catch(e => note('size: ' + e.message));   // once: from then on the size is the person's own
+  desk.window.setOptions({ width: 900, height: 700, minWidth: 340, minHeight: 480, backgroundColor: '#170d1c' }).then(async r => { if (r.reloading || set.wide) return; if (innerWidth < 780) await desk.window.place({ anchor: 'center', width: 900, height: 700 }); set.wide = true; keep(); }).catch(e => note('size: ' + e.message));   // once: from then on the size is the person's own
   if (await desk.os.platform().catch(() => '') !== 'win32') { say('bad', 'Windows only'); $('say').textContent = 'This app is made for Windows.'; return; }
   // stopped last time while it was listening, with no sign of a normal close?
   if (set.on && before.length && Date.now() - aliveAt > 90000 && !before.slice(-4).some(l => /closed or reloaded|paused/.test(l))) error('HC-11', 'The app stopped by itself or the PC was shut off; ' + before.at(-1));

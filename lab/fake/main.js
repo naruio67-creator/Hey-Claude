@@ -16,7 +16,7 @@ if (!app.requestSingleInstanceLock()) app.quit(); else {
     w = new BrowserWindow({ x: 760, y: 40, width: 1100, height: 720, show: false, title: 'Claude', backgroundColor: '#1f1f1e', webPreferences: { backgroundThrottling: !KEEP, spellcheck: false } }); w.setMenu(null);
     w.on('close', e => { if (!quitting) { e.preventDefault(); w.hide(); log('hidden to tray'); } });
     for (const ev of ['focus', 'blur', 'minimize', 'restore', 'show', 'hide']) w.on(ev, () => log('window ' + ev));
-    w.webContents.on('page-title-updated', e => e.preventDefault()); await w.loadURL('https://claude.ai/new'); w.setTitle('Claude'); w.show();
+    w.on('page-title-updated', e => e.preventDefault()); await w.loadURL('https://claude.ai/new'); w.setTitle('Claude'); w.show();
     tray = new Tray(nativeImage.createFromBitmap(Buffer.alloc(16 * 16 * 4, 0x90), { width: 16, height: 16 })); tray.setToolTip('Test stand-in'); tray.on('click', () => { w.show(); w.focus(); });
     http.createServer(async (rq, rs) => { const u = new URL(rq.url, 'http://x'); let body = '', r = ''; for await (const c of rq) body += c;
       try {
