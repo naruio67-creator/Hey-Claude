@@ -1,0 +1,118 @@
+// The eyes and hands of the test, for real Windows.
+//   tool.exe normal "<title>" x y w h     an ordinary window with a text box, to have something in front
+//   tool.exe watch <samples file>         writes down every 40 ms where the windows are, and does what it is told: clicks, key presses, screenshots
+using System; using System.Collections.Generic; using System.Diagnostics; using System.Drawing; using System.Drawing.Imaging; using System.IO; using System.Runtime.InteropServices; using System.Text; using System.Threading; using System.Windows.Forms;
+static class Tool {
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+  [StructLayout(LayoutKind.Sequential)] struct PT { public int X, Y; }
+  [StructLayout(LayoutKind.Explicit, Size = 40)] struct INPUT {
+    [FieldOffset(0)] public uint type; [FieldOffset(8)] public int dx; [FieldOffset(12)] public int dy; [FieldOffset(16)] public uint data; [FieldOffset(20)] public uint mflags; [FieldOffset(24)] public uint mtime; [FieldOffset(32)] public IntPtr mextra;
+    [FieldOffset(8)] public ushort vk; [FieldOffset(10)] public ushort scan; [FieldOffset(12)] public uint kflags; [FieldOffset(16)] public uint ktime; [FieldOffset(24)] public IntPtr kextra; }
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct DEVMODE {
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Name; public ushort Spec, Driver, Size, Extra; public uint Fields; public int PosX, PosY; public uint Orient, Fixed; public short Color, Duplex, YRes, TT, Collate;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Form; public ushort LogPixels; public uint Bits, W, H, Flags, Freq, a, b, c, d, e, f, g, i; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "EnumDisplaySettingsW")] static extern bool EnumDisplaySettings(string dev, int n, ref DEVMODE m);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "ChangeDisplaySettingsW")] static extern int ChangeDisplaySettings(ref DEVMODE m, uint f);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, EnumProc p, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref PT p);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll")] static extern bool GetLayeredWindowAttributes(IntPtr h, out uint key, out byte alpha, out uint f);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int n);
+  [DllImport("user32.dll")] static extern uint SendInput(uint n, INPUT[] i, int size);
+  [DllImport("user32.dll")] static extern short VkKeyScanW(char c);
+  [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint c, uint t);
+  [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int n);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint f);
+  [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint ms, out IntPtr r);
+  [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageText(IntPtr h, uint m, IntPtr w, StringBuilder l, uint f, uint ms, out IntPtr r);
+  [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr c);
+  [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] static extern bool SystemParametersInfo(uint a, uint b, out uint v, uint f);
+  [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
+  static string Text(IntPtr h) { StringBuilder b = new StringBuilder(512); GetWindowText(h, b, 512); return b.ToString(); }
+  static string Cls(IntPtr h) { StringBuilder b = new StringBuilder(256); GetClassName(h, b, 256); return b.ToString(); }
+  static readonly Dictionary<uint, string> procs = new Dictionary<uint, string>();
+  static string Proc(uint pid) { string n; lock (procs) { if (procs.TryGetValue(pid, out n)) return n; } try { n = Process.GetProcessById((int)pid).ProcessName; } catch { n = "?"; } lock (procs) procs[pid] = n; return n; }
+
+  [STAThread] static int Main(string[] a) {
+    try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { }
+    if (a.Length > 5 && a[0] == "normal") {
+      Form f = new Form(); f.Text = a[1]; f.StartPosition = FormStartPosition.Manual; f.Bounds = new Rectangle(int.Parse(a[2]), int.Parse(a[3]), int.Parse(a[4]), int.Parse(a[5])); f.BackColor = Color.White;
+      TextBox t = new TextBox(); t.Multiline = true; t.Dock = DockStyle.Fill; t.Font = new Font("Segoe UI", 12); t.BorderStyle = BorderStyle.None; f.Controls.Add(t); Application.Run(f); return 0; }
+    if (a.Length > 1 && a[0] == "watch") return Watch(a[1]);
+    return 2;
+  }
+
+  // ---- the watcher ----
+  static readonly string[] names = { "app", "bar", "claude", "normal" }; static string normalTitle = "Normal window";
+  static readonly IntPtr[] now = new IntPtr[4]; static volatile string latest = ""; static volatile bool stop;
+  static string One(IntPtr h) {
+    if (h == IntPtr.Zero) return "-"; RECT r; GetWindowRect(h, out r); int ex = GetWindowLong(h, -20), al = 255, cl = 0; uint k, f; byte v;
+    if ((ex & 0x80000) != 0) al = GetLayeredWindowAttributes(h, out k, out v, out f) ? ((f & 2) != 0 ? v : 255) : -1;      // -1: a layered window that draws itself, like the bar
+    try { DwmGetWindowAttribute(h, 14, out cl, 4); } catch { }
+    return (IsWindowVisible(h) ? 1 : 0) + "," + (IsIconic(h) ? 1 : 0) + "," + r.L + "," + r.T + "," + (r.R - r.L) + "," + (r.B - r.T) + "," + al + "," + cl + "," + ((ex & 0x20) != 0 ? 1 : 0);
+  }
+  static string Look() {
+    IntPtr[] seen = new IntPtr[4]; long[] area = new long[4]; List<IntPtr> order = new List<IntPtr>(); IntPtr fg = GetForegroundWindow();
+    EnumWindows(delegate(IntPtr h, IntPtr l) {
+      string t = Text(h); if (t.Length == 0) return true; int i = -1; uint pid;
+      if (t == "Hey Claude bar") i = 1; else if (t == normalTitle) i = 3;
+      else if (Cls(h) == "Chrome_WidgetWin_1") { GetWindowThreadProcessId(h, out pid); string p = Proc(pid).ToLowerInvariant(); if (p == "hey claude" && t == "Hey Claude") i = 0; else if (p == "claude" && (t == "Claude" || t.EndsWith("Claude"))) i = 2; }
+      if (i < 0) return true; RECT r; GetWindowRect(h, out r); long sz = (long)(r.R - r.L) * (r.B - r.T) + (IsWindowVisible(h) ? 1L << 40 : 0) + 1; if (sz > area[i]) { area[i] = sz; seen[i] = h; } order.Add(h); return true;
+    }, IntPtr.Zero);
+    StringBuilder s = new StringBuilder(); s.Append((DateTime.UtcNow.Ticks - 621355968000000000L) / 10000).Append('|'); string who = fg == IntPtr.Zero ? "none" : "";
+    for (int i = 0; i < 4; i++) { now[i] = seen[i]; if (fg != IntPtr.Zero && fg == seen[i]) who = names[i]; }
+    if (who == "") { uint pid; GetWindowThreadProcessId(fg, out pid); who = "other:" + Proc(pid) + "/" + Cls(fg) + "/" + Text(fg).Replace('|', '/'); }
+    s.Append(who).Append('|'); string o = ""; foreach (IntPtr h in order) { int i = Array.IndexOf(seen, h); if (i >= 0 && IsWindowVisible(h) && !IsIconic(h)) o += (o == "" ? "" : ">") + names[i]; } s.Append(o);
+    for (int i = 0; i < 4; i++) s.Append('|').Append(One(seen[i])); return s.ToString();
+  }
+  static int Watch(string file) {
+    timeBeginPeriod(1); Console.InputEncoding = new UTF8Encoding(false); StreamWriter say = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)); say.AutoFlush = true; StreamReader ask = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
+    Thread t = new Thread(delegate() { using (StreamWriter w = new StreamWriter(file, true, new UTF8Encoding(false))) { w.AutoFlush = true; Stopwatch c = Stopwatch.StartNew(); long next = 0; while (!stop) { try { string l = Look(); latest = l; w.WriteLine(l); } catch (Exception e) { w.WriteLine("# " + e.Message); } next += 40; long left = next - c.ElapsedMilliseconds; if (left > 0) Thread.Sleep((int)left); else next = c.ElapsedMilliseconds; } } });
+    t.IsBackground = true; t.Priority = ThreadPriority.Highest; t.Start(); while (latest == "") Thread.Sleep(5);
+    string line; while ((line = ask.ReadLine()) != null) { int i = line.IndexOf(' '); if (i < 0) continue; string id = line.Substring(0, i), r; try { r = Do(line.Substring(i + 1)); } catch (Exception e) { r = "ERR " + e.Message; } say.WriteLine(id + " " + r.Replace("\r", "").Replace('\n', ' ')); if (stop) break; }
+    stop = true; Thread.Sleep(100); return 0;
+  }
+  static IntPtr Win(string n) { int i = Array.IndexOf(names, n); if (i < 0 || now[i] == IntPtr.Zero) throw new Exception("no window " + n); return now[i]; }
+
+  // ---- the hands ----
+  static void Send(params INPUT[] k) { if (SendInput((uint)k.Length, k, 40) != k.Length) throw new Exception("Windows did not take the input"); }
+  static INPUT Mouse(int x, int y, uint f) { INPUT i = new INPUT(); i.dx = (int)Math.Round(x * 65535.0 / (GetSystemMetrics(0) - 1)); i.dy = (int)Math.Round(y * 65535.0 / (GetSystemMetrics(1) - 1)); i.mflags = f; return i; }
+  static INPUT Key(int vk, bool up) { INPUT i = new INPUT(); i.type = 1; i.vk = (ushort)vk; i.scan = (ushort)MapVirtualKeyW((uint)vk, 0); i.kflags = up ? 2u : 0; return i; }
+  static void Click(int x, int y) { Send(Mouse(x, y, 0x8001)); Thread.Sleep(30); Send(Mouse(x, y, 0x8001), Mouse(x, y, 2)); Thread.Sleep(30); Send(Mouse(x, y, 4)); }
+  static void Tap(int vk, bool shift, bool ctrl) { if (ctrl) Send(Key(0x11, false)); if (shift) Send(Key(0x10, false)); Send(Key(vk, false)); Thread.Sleep(8); Send(Key(vk, true)); if (shift) Send(Key(0x10, true)); if (ctrl) Send(Key(0x11, true)); }
+  static Point Frame(IntPtr h, int want) { // the middle of the minimize or close button, or of the title, as Windows itself sees it
+    RECT r; GetWindowRect(h, out r); foreach (int down in new int[] { 16, 12, 20, 24, 9, 30 }) { int a = 0, b = 0; for (int x = r.R - 2; x > r.L + 60; x -= 3) { IntPtr v; int y = r.T + down; SendMessageTimeout(h, 0x84, IntPtr.Zero, new IntPtr((y << 16) | (x & 0xffff)), 2, 400, out v); if (v.ToInt64() == want) { if (a == 0) a = x; b = x; if (want == 2 && a - b > 60) break; } else if (a != 0) break; } if (a != 0) return new Point((a + b) / 2, r.T + down); }
+    throw new Exception("could not find that part of the window's frame");
+  }
+  static string Do(string line) {
+    string[] a = line.Split(' '); string rest = line.IndexOf(' ') < 0 ? "" : line.Substring(line.IndexOf(' ') + 1);
+    switch (a[0]) {
+      case "now": return latest;
+      case "look": return Look();
+      case "click": Click(int.Parse(a[1]), int.Parse(a[2])); return "ok";
+      case "move": Send(Mouse(int.Parse(a[1]), int.Parse(a[2]), 0x8001)); return "ok";
+      case "frame": { Point p = Frame(Win(a[1]), a[2] == "close" ? 20 : a[2] == "min" ? 8 : 2); Click(p.X, p.Y); return p.X + " " + p.Y; }
+      case "client": { PT p = new PT(); ClientToScreen(Win(a[1]), ref p); return p.X + " " + p.Y; }
+      case "place": { IntPtr h = Win(a[1]); if (IsIconic(h)) ShowWindow(h, 4); SetWindowPos(h, IntPtr.Zero, int.Parse(a[2]), int.Parse(a[3]), int.Parse(a[4]), int.Parse(a[5]), 0x14); return "ok"; }
+      case "keys": foreach (char c in rest) { short v = VkKeyScanW(c); if (v == -1) throw new Exception("no key for " + c); Tap(v & 0xff, (v & 0x100) != 0, false); Thread.Sleep(22); } return "ok";
+      case "key": { int n = a.Length > 2 ? int.Parse(a[2]) : 1; for (int i = 0; i < n; i++) { switch (a[1]) { case "enter": Tap(0x0D, false, false); break; case "esc": Tap(0x1B, false, false); break; case "back": Tap(8, false, false); break; case "ctrl+back": Tap(8, false, true); break; default: throw new Exception("which key?"); } Thread.Sleep(20); } return "ok"; }
+      case "shot": { Rectangle b = new Rectangle(0, 0, GetSystemMetrics(0), GetSystemMetrics(1)); if (a.Length > 5) b = new Rectangle(int.Parse(a[2]), int.Parse(a[3]), int.Parse(a[4]), int.Parse(a[5])); using (Bitmap m = new Bitmap(b.Width, b.Height)) { using (Graphics g = Graphics.FromImage(m)) g.CopyFromScreen(b.X, b.Y, 0, 0, b.Size, CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt); m.Save(a[1], ImageFormat.Png); } return "ok"; }
+      case "text": { string s = ""; EnumChildWindows(Win("normal"), delegate(IntPtr h, IntPtr l) { IntPtr r; StringBuilder b = new StringBuilder(4000); SendMessageText(h, 0x0D, new IntPtr(4000), b, 2, 500, out r); s = b.ToString(); return false; }, IntPtr.Zero); return s; }
+      case "screen": { DEVMODE m = new DEVMODE(); m.Size = (ushort)Marshal.SizeOf(typeof(DEVMODE)); string had = GetSystemMetrics(0) + "x" + GetSystemMetrics(1); int r = 99; for (int i = 0; EnumDisplaySettings(null, i, ref m); i++) if (m.W == int.Parse(a[1]) && m.H == int.Parse(a[2]) && m.Bits == 32) { r = ChangeDisplaySettings(ref m, 0); break; } Thread.Sleep(700); uint lockMs; SystemParametersInfo(0x2000, 0, out lockMs, 0); return had + " -> " + GetSystemMetrics(0) + "x" + GetSystemMetrics(1) + " (" + r + "), front lock " + lockMs + " ms"; }
+      case "tidy": { string s = ""; EnumWindows(delegate(IntPtr h, IntPtr l) { string t = Text(h); if (!IsWindowVisible(h) || IsIconic(h) || t.Length == 0 || Array.IndexOf(now, h) >= 0) return true; string c = Cls(h); if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd") return true; int cl = 0; DwmGetWindowAttribute(h, 14, out cl, 4); if (cl != 0) return true; uint pid; GetWindowThreadProcessId(h, out pid); s += Proc(pid) + "/" + c + "/" + t + "; "; ShowWindow(h, 6); return true; }, IntPtr.Zero); return s == "" ? "nothing else open" : "put aside: " + s; }
+      case "quit": stop = true; return "ok";
+    }
+    throw new Exception("unknown: " + a[0]);
+  }
+}
