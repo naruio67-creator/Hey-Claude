@@ -141,7 +141,7 @@ const answer = (tag, text, ready) => {
   if (tag === 'title') { set.chatName = text.slice(0, 200); keep(); return; }
   if (tag === 'talk') { addAnswer(text); return; }
   if (!/^(go|said|turn)$/.test(tag)) note(tag + (text ? ': ' + text : ''));
-  if (tag === 'ready') { sinceSignIn = parseInt(text, 10); ready.ok(); order('tray ' + (set.tray ? 'on' : 'off')).catch(() => {}); tell(look()); tell('hang ' + set.hang); tell('idle ' + set.idle); for (const u of new Set(recent.map(r => r.u))) if (u) tell('knows ' + u); tell('spot ' + (set.spot || 'none')); if (set.chat) tell('chat ' + set.chat + (/^[\x20-\x7e]+$/.test(set.chatName || '') ? ' ' + set.chatName : '')); return; }
+  if (tag === 'ready') { sinceSignIn = parseInt(text, 10); ready.ok(); order('tray ' + (set.tray ? 'on' : 'off')).catch(() => {}); tell(look()); tell('hang ' + set.hang); tell('idle ' + set.idle); if (ears) tell('ears on'); for (const u of new Set(recent.map(r => r.u))) if (u) tell('knows ' + u); tell('spot ' + (set.spot || 'none')); if (set.chat) tell('chat ' + set.chat + (/^[\x20-\x7e]+$/.test(set.chatName || '') ? ' ' + set.chatName : '')); return; }
   if (tag === 'moved') { set.spot = text; keep(); return; }
   if (tag === 'said' || tag === 'passed') { write(false); return; }
   if (tag === 'turn') { if (talking === 'voice') write(true); return; }
@@ -152,7 +152,7 @@ const answer = (tag, text, ready) => {
   if (tag === 'limit') { outOf(text); return; }
   if (tag === 'startup') { startupReply?.(text); return; }
   const waits = !mode.type;   // talking: a soft low note now, the go-ahead chime when Claude can hear
-  if (tag === 'go') { busyAt = Date.now(); waits ? chime(LOW) : chime(); heard(); return; }
+  if (tag === 'go') { busyAt = Date.now(); if (waits && !early) { write(true); early = true; } waits ? chime(LOW) : chime(); heard(); return; }
   if (tag === 'note') return;
   if (tag === 'check') { const [name, ok, more] = text.split('|'); result(name, ok === 'ok', more); return; }
   if (tag === 'checked') { checkDone?.(); return; }
@@ -177,7 +177,7 @@ const answer = (tag, text, ready) => {
   if (tag === 'error') trouble('HC-10|Something went wrong while opening Claude.');
 };
 const settle = () => { $('say').textContent = live ? (talking === 'voice' ? 'Say "That\'s all" when you are done.' : talking ? 'Press the X on the pop-up when you are done.' : outUntil() ? 'Claude is used up until ' + outTime() + '. I stay quiet until then.' : 'Say "Hey Claude"' + about()) : root.classList.contains('bad') ? '' : 'Press the button and it starts listening.'; if (live) say('live', talking === 'voice' ? 'Talking with Claude' : talking ? 'Waiting for you to type' : 'Listening'); $('try').textContent = talking ? 'Stop' : set.type ? 'Open it now' : 'Start talking now'; };
-const write = (on, first) => { early = false; worker?.postMessage({ type: 'write', on, first }); };   // first: right behind "Hey Claude"
+const write = (on, first) => { early = false; earId++; clearTimeout(careful); if (on) { behind = !!first; rough = ''; } worker?.postMessage({ type: 'write', on, first }); };   // first: right behind "Hey Claude"
 const look = () => 'look ' + (set.solid / 100).toFixed(2) + ' ' + (set.size / 100).toFixed(2) + ' ' + (isLight() ? 'light' : 'dark');
 const tell = line => helper?.c.stdin.write(line + '\n').catch(() => {});
 
@@ -225,7 +225,8 @@ const launchEngine = () => new Promise((ok, no) => {
     else if (m.type === 'ready') { worker = w; w.postMessage({ type: 'ease', ease: set.ease }); w.postMessage({ type: 'seen', seen: !document.hidden }); tellOwner(); ok(); }
     else if (m.type === 'error') { w.terminate(); note('listener: ' + m.text); no(new Error(m.text)); if (worker === w) { worker = null; if (live) { live = false; stopMic(); setTimeout(turnOn, 1500); } } }
     else if (m.type === 'level') { lastSound = Date.now(); if (live && !document.hidden) lean(m.v); if (talking === 'voice' && mode.show === 'bar') tell('lv ' + m.v.toFixed(2)); }
-    else if (m.type === 'words') { if ((talking === 'voice' || early) && m.text) tell('words ' + m.text.replace(/[^\x20-\x7e]/g, '')); }
+    else if (m.type === 'words') { if ((talking === 'voice' || early) && m.text) { tell('words ' + m.text.replace(/[^\x20-\x7e]/g, '')); rough = m.text; clearTimeout(careful); careful = setTimeout(() => ears && w.postMessage({ type: 'sound', id: ++earId }), 450); } }
+    else if (m.type === 'sound') { if (m.id === earId) ears?.postMessage({ sound: m.x, id: m.id }, [m.x.buffer]); }
     else if (m.type === 'alive') lastSound = Date.now();
     else if (m.type === 'wake' && live) wake(true, m.score, m.same);
     else if (m.type === 'learned') learned(m.v);
@@ -234,6 +235,27 @@ const launchEngine = () => new Promise((ok, no) => {
     else if (m.type === 'other' && live) { note('a different voice, match ' + m.same.toFixed(2)); $('last').textContent = 'Heard "Hey Claude", but not in your voice.'; }
   };
 });
+// ---- the careful ears: what you said before Claude could hear you, or what it missed, written down properly on this PC ----
+let ears = null, earId = 0, careful, rough = '', behind = false;   // behind: the words follow "Hey Claude", so that is cut off first
+const openEars = () => { if (ears) return; try {
+  ears = new Worker('ears.js', { type: 'module' }); const lost = t => { note('careful ears: ' + t); tell('ears off'); ears?.terminate(); ears = null; };
+  ears.onerror = e => lost(e.message || 'did not start');
+  ears.onmessage = ({ data: m }) => {
+    if (m.type === 'awake') { note('careful ears ready, ' + m.ms + ' ms'); tell('ears on'); }
+    else if (m.type === 'heard') { if (m.id !== earId || !(talking === 'voice' || early)) return; const t = (behind ? afterPhrase(m.text, rough) : m.text).replace(/[\u2018\u2019]/g, "'").replace(/[^\x20-\x7e]/g, '').trim(); if (t) tell('words= ' + t); }
+    else if (m.type === 'error') lost(m.text);
+  };
+  ears.postMessage({});
+} catch (e) { note('careful ears: ' + e.message); ears = null; } };
+// The careful text starts with "Hey Claude" itself, sometimes spelled in odd ways ("He called", "Hey, cords"). This gives back what comes after it.
+const NAME = /^(claude?s?|clau?d\w*|clawe?d|clod\w*|clouds?|cloths?|clothes|clot|clyde|call(ed|s)?|cords?|courts?|chords?|coach|quads?|quote|lord|card|cod|code|glad|club|clock|claws?)$/, ONE = /^(hey|hay|a|ac|pac|ay)(claude?\w*|clawe?d|clod|cloud|cord|court)s?$/, HEY = /^(hey|hay|he|hi|a|ay|eh|pay|i|okay|ok|aye|they|day|say|hate)$/;
+const afterPhrase = (text, rough) => {
+  const w = text.split(' '), b = w.map(x => x.toLowerCase().replace(/[^a-z']/g, ''));
+  for (let i = 0; i < Math.min(4, w.length); i++) if (ONE.test(b[i]) || /^cla?(ud|wd|od)/.test(b[i]) || NAME.test(b[i]) && i > 0 && HEY.test(b[i - 1])) return w.slice(i + 1).join(' ').replace(/^[^\w"']+/, '').replace(/^"(.*)"\W*$/, '$1');
+  // not there under any name: cut where the rest looks most like the rough version
+  const plain = s => s.toLowerCase().replace(/[^a-z ]/g, ''), far = (a, c) => { let p = Array.from({ length: c.length + 1 }, (_, j) => j); for (let i = 1; i <= a.length; i++) { const q = [i]; for (let j = 1; j <= c.length; j++) q[j] = Math.min(p[j] + 1, q[j - 1] + 1, p[j - 1] + (a[i - 1] !== c[j - 1])); p = q; } return p[c.length]; };
+  let best = 0, low = Infinity; for (let i = 0; i <= Math.min(3, w.length - 1); i++) { const d = far(plain(w.slice(i).join(' ')), plain(rough)); if (d < low) { low = d; best = i; } } return w.slice(best).join(' ');
+};
 const stopMic = () => { clearInterval(watch); stream?.getTracks().forEach(t => t.stop()); stream = null; ctx?.close().catch(() => {}); ctx = null; };
 const startMic = async () => {
   stopMic();
@@ -291,7 +313,7 @@ const turnOn = async () => {
     if (p['full-access'] !== 'granted') { say('bad', 'Needs your OK'); needAccess(); return; }
     if (set.keys) useKeys(true);
     startHelper().then(h => h.isReady).then(() => bootState('state'), e => note(e.message));
-    await startEngine(); await startMic();
+    await startEngine(); await startMic(); setTimeout(openEars, 2500);
     live = true; settle(); note('listening'); tuckAfterSignIn();
   } catch (e) {
     note(e.name + ' ' + e.message); stopMic();

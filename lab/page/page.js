@@ -1,7 +1,7 @@
 // A stand-in for Claude's window, for testing only: the same button names, the same kind of message box, the same kind of message groups.
 import { EditorState, Plugin } from 'prosemirror-state'; import { EditorView, Decoration, DecorationSet } from 'prosemirror-view'; import { schema } from 'prosemirror-schema-basic'; import { keymap } from 'prosemirror-keymap'; import { baseKeymap } from 'prosemirror-commands';
 const $ = id => document.getElementById(id), W = window; const q = new URLSearchParams(location.search);
-const opt = W.opt = Object.assign({ connect: 900, deaf: false, lag: 0, voiceSend: false, stopTwice: false, stopName: 'Stop', full: '', ro: false }, JSON.parse(localStorage.opt || '{}'));
+const opt = W.opt = Object.assign({ connect: 900, deaf: false, lag: 0, voiceSend: false, dropOnce: false, stopTwice: false, stopName: 'Stop', full: '', ro: false }, JSON.parse(localStorage.opt || '{}'));
 W.log = []; W.landed = []; const log = t => { W.log.push(Date.now() + ' ' + t); W.api?.log(t); };
 let chats = {}; const st = W.st = { voice: '', mic: true, speaking: false, streaming: false, chat: null, drafts: {} };
 const placeholder = () => st.voice === 'on' ? (st.mic ? 'Listening...' : 'Microphone is off...') + ' or type a message (Enter to send)' : st.voice === 'wait' ? 'Connecting...' : 'How can I help you today?';
@@ -16,7 +16,7 @@ const buttons = () => { const r = $('btns'), had = document.activeElement; const
   r.replaceChildren(...list); };
 const repaint = () => view.dispatch(view.state.tr);
 // voice mode comes up as in the real one: the microphone button is there right after the press, "Stop" and "Listening..." only once it is connected. Until then nobody hears you
-const startVoice = () => { clearTimeout(W.vt); clearTimeout(W.vw); st.once = 0; st.mic = true; ear = null; W.vw = setTimeout(() => { st.voice = 'wait'; setBox(''); log('voice connecting'); }, 150); W.vt = setTimeout(() => { if (st.voice !== 'wait') return; st.voice = 'on'; setBox(''); log('voice on'); }, Math.max(200, opt.connect)); };
+const startVoice = () => { clearTimeout(W.vt); clearTimeout(W.vw); st.once = 0; st.mic = true; ear = null; W.vw = setTimeout(() => { st.voice = 'wait'; setBox(''); log('voice connecting'); }, 150); W.vt = setTimeout(() => { if (st.voice !== 'wait') return; st.voice = 'on'; setBox(''); log('voice on'); }, Math.max(200, opt.connect)); if (opt.dropOnce) { opt.dropOnce = false; setTimeout(() => { if (st.voice) endVoice('the page'); }, 300); } };   // dropOnce: it goes off again by itself, once, as when the page changes under it
 const endVoice = how => { log('voice off by ' + how); st.voice = ''; st.streaming = false; ear = null; clearTimeout(W.vt); clearTimeout(W.vw); buttons(); setBox(''); };
 W.endVoice = endVoice;
 const go = (path, push = true) => { clearTimeout(W.vw); if (st.voice) endVoice('leaving the page'); if (push) history.pushState({}, '', path); st.chat = path.startsWith('/chat/') ? path.slice(6) : null; if (st.chat && !chats[st.chat]) { chats[st.chat] = []; side(); } document.title = st.chat ? 'Chat ' + st.chat + ' - Claude' : 'Claude'; draw(); setBox(''); buttons(); log('page ' + path); };

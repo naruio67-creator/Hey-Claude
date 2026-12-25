@@ -214,7 +214,11 @@ async function work() {
   busy = false;
 }
 
+// The last seconds of sound, only in memory: for the careful ears, when Claude could not hear you yet. Thrown away as soon as it is not needed.
+let heard = [], from = 0, seen10 = 0;
+const lately = () => { const a = heard.slice(Math.max(0, heard.length - (seen10 - from))); let n = 0; for (const c of a) n += c.length; const o = new Float32Array(n); n = 0; for (const c of a) { o.set(c, n); n += c.length; } return o; };
 function sound(x) { // 0.1 s of 16 kHz sound, -1 to 1
+  heard.push(x); seen10++; if (heard.length > (writing ? 400 : 30)) heard.shift();
   if (seen || writing) { let e = 0; for (const v of x) e += v * v; const db = 10 * Math.log10(e / x.length + 1e-9); self.postMessage({ type: 'level', v: Math.min(1, Math.max(0, (db + 55) / 38)) }); }
   else if (++ticks % 30 === 0) self.postMessage({ type: 'alive' });
   let hi = -99, lo = 99;
@@ -248,7 +252,8 @@ self.onmessage = ({ data: m }) => {
   else if (m.type === 'fresh') { frames = []; past = []; mel.left = null; floor = null; calm = 0; streak = 0; armed = true; low = 0; }
   else if (m.type === 'ease') { bar = head.bars[m.ease]; voiceBar = head.voiceBars ? head.voiceBars[m.ease] : head.voiceBar; }
   else if (m.type === 'seen') seen = m.seen;
-  else if (m.type === 'write') { if (writing === m.on) return; writing = m.on; first = replay = !!m.first; if (!m.on || !first) tail = []; guess = ''; words.clear(); streak = 0; best = 0; }
+  else if (m.type === 'write') { if (writing === m.on) return; writing = m.on; first = replay = !!m.first; if (!m.on || !first) tail = []; if (m.on) from = seen10 - (first ? 22 : 5); else heard = heard.slice(-30); guess = ''; words.clear(); streak = 0; best = 0; }
+  else if (m.type === 'sound') { const x = lately(); self.postMessage({ type: 'sound', id: m.id, x }, [x.buffer]); }
   else if (m.type === 'learn') { learning = m.on; rest = 0; }
   else if (m.type === 'owner') owner = m.v ? unit(Float32Array.from(m.v)) : null;
 };
