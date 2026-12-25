@@ -8,7 +8,7 @@ jobs:
   test:
     runs-on: windows-latest
     timeout-minutes: 14
-    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4] } }
+    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4, 5] } }
     defaults: { run: { shell: pwsh } }
     steps:
       - uses: actions/checkout@v4
@@ -16,7 +16,7 @@ jobs:
         with: { node-version: 22 }
       - id: mine
         run: |
-          $env:LAB_LIST = '1'; $n = node lab/run.mjs ${{ matrix.part }} 4 @(Get-Content lab/which.txt | Where-Object { $_ })
+          $env:LAB_LIST = '1'; $n = node lab/run.mjs ${{ matrix.part }} 5 @(Get-Content lab/which.txt | Where-Object { $_ })
           "checks for this part: $n"; "n=$n" >> $env:GITHUB_OUTPUT
       - name: Get the engine and check it
         if: steps.mine.outputs.n != '0'
@@ -35,7 +35,7 @@ jobs:
           & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /optimize /out:out\tool.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll lab\tool.cs; if ($LASTEXITCODE) { throw 'the watcher was not built' }
       - name: Set off the glitches
         if: steps.mine.outputs.n != '0'
-        run: node lab/run.mjs ${{ matrix.part }} 4 @(Get-Content lab/which.txt | Where-Object { $_ })
+        run: node lab/run.mjs ${{ matrix.part }} 5 @(Get-Content lab/which.txt | Where-Object { $_ })
       - uses: actions/upload-artifact@v4
         if: always() && steps.mine.outputs.n != '0'
         with: { name: 'part-${{ matrix.part }}', path: 'out/lab-*', if-no-files-found: ignore }

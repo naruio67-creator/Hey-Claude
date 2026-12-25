@@ -52,37 +52,37 @@ static class Tool {
     try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { }
     if (a.Length > 5 && a[0] == "normal") {
       Form f = new Form(); f.Text = a[1]; f.StartPosition = FormStartPosition.Manual; f.Bounds = new Rectangle(int.Parse(a[2]), int.Parse(a[3]), int.Parse(a[4]), int.Parse(a[5])); f.BackColor = Color.White;
-      TextBox t = new TextBox(); t.Multiline = true; t.Dock = DockStyle.Fill; t.Font = new Font("Segoe UI", 12); t.BorderStyle = BorderStyle.None; f.Controls.Add(t); Application.Run(f); return 0; }
+      TextBox t = new TextBox(); t.Multiline = true; t.Dock = DockStyle.Fill; t.Font = new Font("Segoe UI", 12); t.BorderStyle = BorderStyle.None; f.Controls.Add(t); int n = 0; Button b = new Button(); b.Text = "Pressed 0"; b.Dock = DockStyle.Top; b.Height = 40; b.Click += delegate { b.Text = "Pressed " + ++n; }; f.Controls.Add(b); if (a.Length > 6) f.WindowState = FormWindowState.Minimized; Application.Run(f); return 0; }
     if (a.Length > 1 && a[0] == "watch") return Watch(a[1]);
     return 2;
   }
 
   // ---- the watcher ----
-  static readonly string[] names = { "app", "bar", "claude", "normal" }; static string normalTitle = "Normal window";
-  static readonly IntPtr[] now = new IntPtr[4]; static volatile string latest = ""; static volatile bool stop;
+  static readonly string[] names = { "app", "bar", "claude", "normal", "second" }; static volatile int pace = 40; static string normalTitle = "Normal window";
+  static readonly IntPtr[] now = new IntPtr[5]; static volatile string latest = ""; static volatile bool stop;
   static string One(IntPtr h) {
     if (h == IntPtr.Zero) return "-"; RECT r; GetWindowRect(h, out r); int ex = GetWindowLong(h, -20), al = 255, cl = 0; uint k, f; byte v;
     if ((ex & 0x80000) != 0) al = GetLayeredWindowAttributes(h, out k, out v, out f) ? ((f & 2) != 0 ? v : 255) : -1;      // -1: a layered window that draws itself, like the bar
     try { DwmGetWindowAttribute(h, 14, out cl, 4); } catch { }
-    return (IsWindowVisible(h) ? 1 : 0) + "," + (IsIconic(h) ? 1 : 0) + "," + r.L + "," + r.T + "," + (r.R - r.L) + "," + (r.B - r.T) + "," + al + "," + cl + "," + ((ex & 0x20) != 0 ? 1 : 0);
+    return (IsWindowVisible(h) ? 1 : 0) + "," + (IsIconic(h) ? 1 : 0) + "," + r.L + "," + r.T + "," + (r.R - r.L) + "," + (r.B - r.T) + "," + al + "," + cl + "," + ((ex & 0x20) != 0 ? 1 : 0) + "," + ((ex & 8) != 0 ? 1 : 0);
   }
   static string Look() {
-    IntPtr[] seen = new IntPtr[4]; long[] area = new long[4]; List<IntPtr> order = new List<IntPtr>(); IntPtr fg = GetForegroundWindow();
+    IntPtr[] seen = new IntPtr[5]; long[] area = new long[5]; IntPtr task = IntPtr.Zero; List<IntPtr> order = new List<IntPtr>(); IntPtr fg = GetForegroundWindow();
     EnumWindows(delegate(IntPtr h, IntPtr l) {
-      string t = Text(h); if (t.Length == 0) return true; int i = -1; uint pid;
-      if (t == "Hey Claude bar") i = 1; else if (t == normalTitle) i = 3;
+      string t = Text(h); if (t.Length == 0) { if (task == IntPtr.Zero && Cls(h) == "Shell_TrayWnd") { task = h; order.Add(h); } return true; } int i = -1; uint pid;
+      if (t == "Hey Claude bar") i = 1; else if (t == normalTitle) i = 3; else if (t == "Second window") i = 4;
       else if (Cls(h) == "Chrome_WidgetWin_1") { GetWindowThreadProcessId(h, out pid); string p = Proc(pid).ToLowerInvariant(); if (p == "hey claude" && t == "Hey Claude") i = 0; else if (p == "claude" && (t == "Claude" || t.EndsWith("Claude"))) i = 2; }
       if (i < 0) return true; RECT r; GetWindowRect(h, out r); long sz = (long)(r.R - r.L) * (r.B - r.T) + (IsWindowVisible(h) ? 1L << 40 : 0) + 1; if (sz > area[i]) { area[i] = sz; seen[i] = h; } order.Add(h); return true;
     }, IntPtr.Zero);
     StringBuilder s = new StringBuilder(); s.Append((DateTime.UtcNow.Ticks - 621355968000000000L) / 10000).Append('|'); string who = fg == IntPtr.Zero ? "none" : "";
-    for (int i = 0; i < 4; i++) { now[i] = seen[i]; if (fg != IntPtr.Zero && fg == seen[i]) who = names[i]; }
+    for (int i = 0; i < 5; i++) { now[i] = seen[i]; if (fg != IntPtr.Zero && fg == seen[i]) who = names[i]; }
     if (who == "") { uint pid; GetWindowThreadProcessId(fg, out pid); who = "other:" + Proc(pid) + "/" + Cls(fg) + "/" + Text(fg).Replace('|', '/'); }
-    s.Append(who).Append('|'); string o = ""; foreach (IntPtr h in order) { int i = Array.IndexOf(seen, h); if (i >= 0 && IsWindowVisible(h) && !IsIconic(h)) o += (o == "" ? "" : ">") + names[i]; } s.Append(o);
-    for (int i = 0; i < 4; i++) s.Append('|').Append(One(seen[i])); return s.ToString();
+    s.Append(who).Append('|'); string o = ""; foreach (IntPtr h in order) { if (h == task) { if (IsWindowVisible(h)) o += (o == "" ? "" : ">") + "taskbar"; continue; } int i = Array.IndexOf(seen, h); if (i >= 0 && IsWindowVisible(h) && !IsIconic(h)) o += (o == "" ? "" : ">") + names[i]; } s.Append(o);
+    for (int i = 0; i < 5; i++) s.Append('|').Append(One(seen[i])); return s.ToString();
   }
   static int Watch(string file) {
     timeBeginPeriod(1); Console.InputEncoding = new UTF8Encoding(false); StreamWriter say = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)); say.AutoFlush = true; StreamReader ask = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
-    Thread t = new Thread(delegate() { using (StreamWriter w = new StreamWriter(file, true, new UTF8Encoding(false))) { w.AutoFlush = true; Stopwatch c = Stopwatch.StartNew(); long next = 0; while (!stop) { try { string l = Look(); latest = l; w.WriteLine(l); } catch (Exception e) { w.WriteLine("# " + e.Message); } next += 40; long left = next - c.ElapsedMilliseconds; if (left > 0) Thread.Sleep((int)left); else next = c.ElapsedMilliseconds; } } });
+    Thread t = new Thread(delegate() { using (StreamWriter w = new StreamWriter(file, true, new UTF8Encoding(false))) { w.AutoFlush = true; Stopwatch c = Stopwatch.StartNew(); long next = 0; while (!stop) { try { string l = Look(); latest = l; w.WriteLine(l); } catch (Exception e) { w.WriteLine("# " + e.Message); } next += pace; long left = next - c.ElapsedMilliseconds; if (left > 0) Thread.Sleep((int)left); else next = c.ElapsedMilliseconds; } } });
     t.IsBackground = true; t.Priority = ThreadPriority.Highest; t.Start(); while (latest == "") Thread.Sleep(5);
     string line; while ((line = ask.ReadLine()) != null) { int i = line.IndexOf(' '); if (i < 0) continue; string id = line.Substring(0, i), r; try { r = Do(line.Substring(i + 1)); } catch (Exception e) { r = "ERR " + e.Message; } say.WriteLine(id + " " + r.Replace("\r", "").Replace('\n', ' ')); if (stop) break; }
     stop = true; Thread.Sleep(100); return 0;
@@ -122,13 +122,17 @@ static class Tool {
       case "fronts": { for (int i = 0; i < 60 && fronting; i++) Thread.Sleep(25); return fronts; }
       case "poke": { IntPtr h = Win(a[1]); ShowWindow(h, 5); INPUT[] none = new INPUT[1]; SendInput(1, none, 40); bool ok = SetForegroundWindow(h); return "shown, SetForegroundWindow said " + ok + ", the front is then " + (GetForegroundWindow() == h ? "that window" : "another one"); }
       case "aside": ShowWindow(Win(a[1]), 7); return "ok";
-      case "raise": SetWindowPos(Win(a[1]), IntPtr.Zero, 0, 0, 0, 0, 0x13); return "ok";
+      case "under": { IntPtr h = Win(a[1]); SetWindowPos(h, Win(a[2]), 0, 0, 0, 0, 0x13); return "ok"; }      // a goes right below b
+      case "pace": pace = int.Parse(a[1]); return "ok";
+      case "at": { PT p = new PT(); p.X = int.Parse(a[1]); p.Y = int.Parse(a[2]); IntPtr h = GetAncestor(WindowFromPoint(p), 2); uint pid; GetWindowThreadProcessId(h, out pid); return Proc(pid) + "/" + Cls(h) + "/" + Text(h); }
+      case "killbar": { uint pid; GetWindowThreadProcessId(Win("bar"), out pid); Process k = Process.GetProcessById((int)pid); if (k.ProcessName.ToLowerInvariant() != "powershell") throw new Exception("that is not the helper but " + k.ProcessName); k.Kill(); return "killed " + k.ProcessName + " " + pid; }
+      case "button": { string r = "no button"; EnumChildWindows(Win("normal"), delegate(IntPtr h, IntPtr l) { string t = Text(h); if (!t.StartsWith("Pressed ")) return true; RECT q; GetWindowRect(h, out q); r = (q.L + q.R) / 2 + " " + (q.T + q.B) / 2 + " " + t.Substring(8); return false; }, IntPtr.Zero); return r; }
       case "client": { PT p = new PT(); ClientToScreen(Win(a[1]), ref p); return p.X + " " + p.Y; }
       case "place": { IntPtr h = Win(a[1]); if (IsIconic(h) || IsZoomed(h)) ShowWindow(h, 4); SetWindowPos(h, IntPtr.Zero, int.Parse(a[2]), int.Parse(a[3]), int.Parse(a[4]), int.Parse(a[5]), 0x14); return "ok"; }
       case "keys": foreach (char c in rest) { short v = VkKeyScanW(c); if (v == -1) throw new Exception("no key for " + c); Tap(v & 0xff, (v & 0x100) != 0, false); Thread.Sleep(22); } return "ok";
       case "key": { int n = a.Length > 2 ? int.Parse(a[2]) : 1; for (int i = 0; i < n; i++) { switch (a[1]) { case "enter": Tap(0x0D, false, false); break; case "esc": Tap(0x1B, false, false); break; case "back": Tap(8, false, false); break; case "ctrl+back": Tap(8, false, true); break; default: throw new Exception("which key?"); } Thread.Sleep(20); } return "ok"; }
       case "shot": { Rectangle b = new Rectangle(0, 0, GetSystemMetrics(0), GetSystemMetrics(1)); if (a.Length > 5) b = new Rectangle(int.Parse(a[2]), int.Parse(a[3]), int.Parse(a[4]), int.Parse(a[5])); using (Bitmap m = new Bitmap(b.Width, b.Height)) { using (Graphics g = Graphics.FromImage(m)) { IntPtr from = GetDC(IntPtr.Zero), to = g.GetHdc(); bool ok = BitBlt(to, 0, 0, b.Width, b.Height, from, b.X, b.Y, 0x40CC0020); g.ReleaseHdc(to); ReleaseDC(IntPtr.Zero, from); if (!ok) throw new Exception("Windows gave no picture"); } m.Save(a[1], ImageFormat.Png); } return "ok"; }
-      case "text": { string s = ""; EnumChildWindows(Win("normal"), delegate(IntPtr h, IntPtr l) { IntPtr r; StringBuilder b = new StringBuilder(4000); SendMessageText(h, 0x0D, new IntPtr(4000), b, 2, 500, out r); s = b.ToString(); return false; }, IntPtr.Zero); return s; }
+      case "text": { string s = ""; EnumChildWindows(Win("normal"), delegate(IntPtr h, IntPtr l) { if (Cls(h).IndexOf("EDIT", StringComparison.OrdinalIgnoreCase) < 0) return true; IntPtr r; StringBuilder b = new StringBuilder(4000); SendMessageText(h, 0x0D, new IntPtr(4000), b, 2, 500, out r); s = b.ToString(); return false; }, IntPtr.Zero); return s; }
       case "screen": { DEVMODE m = new DEVMODE(); m.Size = (ushort)Marshal.SizeOf(typeof(DEVMODE)); string had = GetSystemMetrics(0) + "x" + GetSystemMetrics(1); int r = 99; for (int i = 0; EnumDisplaySettings(null, i, ref m); i++) if (m.W == int.Parse(a[1]) && m.H == int.Parse(a[2]) && m.Bits == 32) { r = ChangeDisplaySettings(ref m, 0); break; } Thread.Sleep(700); uint lock0, lockMs; SystemParametersInfo(0x2000, 0, out lock0, 0); SetParameter(0x2001, 0, new IntPtr(200000), 0); SystemParametersInfo(0x2000, 0, out lockMs, 0); return had + " -> " + GetSystemMetrics(0) + "x" + GetSystemMetrics(1) + " (" + r + "), foreground lock " + lock0 + " -> " + lockMs + " ms (200000 is what a PC has)"; }
       case "tidy": { string s = ""; EnumWindows(delegate(IntPtr h, IntPtr l) { string t = Text(h); if (!IsWindowVisible(h) || IsIconic(h) || t.Length == 0 || Array.IndexOf(now, h) >= 0) return true; string c = Cls(h); if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd") return true; int cl = 0; DwmGetWindowAttribute(h, 14, out cl, 4); if (cl != 0) return true; uint pid; GetWindowThreadProcessId(h, out pid); s += Proc(pid) + "/" + c + "/" + t + "; "; ShowWindow(h, 6); return true; }, IntPtr.Zero); return s == "" ? "nothing else open" : "put aside: " + s; }
       case "quit": stop = true; return "ok";
