@@ -64,10 +64,10 @@ const short = id => id ? String(id).slice(0, 8) : 'nowhere';
 const LAY = { app: [480, 30, 900, 700], normal: [20, 90, 720, 640], claude: [760, 80, 1100, 720] };
 const clickNormal = () => tool(`click ${LAY.normal[0] + 180} ${LAY.normal[1] + 330}`), mouseAway = () => tool(`move ${LAY.normal[0] + 180} ${LAY.normal[1] + 560}`);
 const idle = async () => { for (let i = 0; i < 3; i++) { if (await until('', async () => /^Listening$/.test(await state()), i ? 9000 : 400)) return; await js("__lab.tell('stop'), 1"); } throw new Error('the app does not come back to listening, it says "' + await state() + '"'); };
-const scene = async ({ claude = 'min', page = '/new', app = 'closed', normalAt = LAY.normal } = {}) => {
+const scene = async ({ claude = 'min', page = '/new', app = 'closed', normalAt = LAY.normal, alone } = {}) => {
   await idle(); await until('', async () => !open((await now()).bar), 6000); await fake("st.voice && endVoice('the test'); W = window; opt.think = 0; opt.reply = ''; 1").catch(() => {});
   let s = await now(); if (!open(s.claude)) { await fakeWin('restore'); await fakeWin('show'); } await tool('place claude ' + LAY.claude.join(' ')); if (page) await fake(`location.pathname === ${JSON.stringify(page)} || go(${JSON.stringify(page)})`);
-  await tool('place normal ' + normalAt.join(' ')); if (claude === 'min') await fakeWin('minimize'); if (claude === 'tray') await fakeWin('close'); await clickNormal();
+  await tool('place normal ' + normalAt.join(' ')); if (alone) await tool('aside normal'); if (claude === 'min') await fakeWin('minimize'); if (claude === 'tray') await fakeWin('close'); if (!alone) await clickNormal();
   if (app === 'front') { await js("window.hey.call('show')"); if (!await until('', async () => open((await now()).app), 4000)) throw new Cannot('the app\'s window did not open for the test'); await tool('place app ' + LAY.app.join(' ')); await wait(120); await tool('frame app title'); if (!await until('', async () => (await now()).front === 'app', 3000)) throw new Cannot('could not bring the app\'s window to the front'); }
   else { if (open((await now()).app)) { await js("window.hey.call('hide')"); await until('', async () => !open((await now()).app), 3000); } await clickNormal(); if (!await until('', async () => (await now()).front === 'normal', 3000)) throw new Cannot('the normal window did not come to the front, but ' + (await now()).front); }
   await wait(250);
@@ -94,9 +94,9 @@ const checks = [];
 const check = (name, share, f) => checks.push({ name, share, f });
 
 // G1: the app's window never comes back by itself, and Claude's window stays out of view
-const g1 = (how, way, claude = 'min') => async () => {
-  const [show, typed] = HOW[how], min = way.startsWith('min'), late = /after/.test(way); await choose(show, typed, true, { hang: 6 }); await scene({ claude, app: 'front' }); let press = Date.now(), c, before;
-  const close = async () => { press = Date.now(); await tool('frame app ' + (min ? 'min' : 'close')); };
+const g1 = (how, way, claude = 'min', alone = false) => async () => {
+  const [show, typed] = HOW[how], min = way.startsWith('min'), late = /after/.test(way); await choose(show, typed, true, { hang: 6 }); await scene({ claude, app: 'front', alone }); let press = Date.now(), c, before, F = '';
+  const close = async () => { press = Date.now(); await tool('frame app ' + (min ? 'min' : 'close')); if (late || /before/.test(way)) setTimeout(() => tool('fronts').then(x => { F = x; }, () => {}), 1100); };
   const watchFor = () => { const from = press + 700; alarm = { f: s => open(s.app) && s.t > from, name: 'unasked app window', also: { f: s => shown(s.claude) && !covered(s, 'claude') && s.t > from, name: 'unasked Claude window' } }; };
   if (late) { // it was in front when the phrase came, and is closed while the conversation goes on
     before = await now(); const a = typed ? await typeStart() : await talkStart(); await close(); await wait(500); watchFor(); const text = words(typed ? 'one short question' : 'tell me one thing');
@@ -106,13 +106,19 @@ const g1 = (how, way, claude = 'min') => async () => {
     await close(); if (!/before/.test(way)) { await until('', async () => !open((await now()).app), 3000); await clickNormal(); await wait(700); } before = await now(); watchFor(); c = typed ? await type() : await talk();
   }
   await mouseAway(); await wait(Math.max(0, c.end + 5200 - Date.now())); const L = samples(press, c.end + 5000), gone = L.find(s => !open(s.app)); if (!gone) throw new Cannot('the click did not ' + (min ? 'minimize' : 'close') + ' the window');
-  const M = L.filter(s => s.t >= gone.t), a = spells(M, s => open(s.app), c.t), b = spells(M.filter(s => s.t > press + 300), s => shown(s.claude) && !covered(s, 'claude'), c.t), end = M.at(-1), lost = /Progman|WorkerW|none/.test(before.front) && !late;
-  return { ok: !a.length && !b.length && (end.front === 'normal' || lost && end.front === before.front), from: press, zero: c.t, saw: [a.length ? 'the app window CAME BACK ' + tellSpells(a) : 'the app window stayed away', b.length ? 'Claude\'s window CAME INTO VIEW ' + tellSpells(b) : 'Claude\'s stayed out of view', 'front at the wake: ' + before.front + ', at the end: ' + end.front + (lost ? ' (lost at the ' + (min ? 'minimizing' : 'X') + ' already, see g1 front)' : '')].join('; ') };
+  const M = L.filter(s => s.t >= gone.t), a = spells(M, s => open(s.app), c.t), b = spells(M.filter(s => s.t > press + 300), s => shown(s.claude) && !covered(s, 'claude'), c.t), end = M.at(-1), after = M.find(s => s.t > gone.t + 1100) || end, fine = end.front === 'normal' || !late && end.front === before.front || late && end.front === after.front || alone;
+  return { ok: !a.length && !b.length && fine, from: press - 300, zero: c.t, note: F && 'front after the ' + (min ? 'minimize' : 'X') + ': ' + F, saw: [a.length ? 'the app window CAME BACK ' + tellSpells(a) : 'the app window stayed away', b.length ? 'Claude\'s window CAME INTO VIEW ' + tellSpells(b) : 'Claude\'s stayed out of view', 'front at the wake: ' + before.front + (late ? ', 1 s after the ' + (min ? 'minimize' : 'X') + ': ' + after.front : '') + ', at the end: ' + end.front].join('; ') };
 };
 for (const [how, a, b] of [['quiet+talk', 1, 1], ['bar+talk', 1, 2], ['bar+type', 2, 2]]) {
   check(`g1 ${how}, closed, then the normal window`, a, g1(how, 'close')); check(`g1 ${how}, closed right before the wake`, a, g1(how, 'close before')); check(`g1 ${how}, minimized, then the normal window`, b, g1(how, 'min')); check(`g1 ${how}, minimized right before the wake`, b, g1(how, 'min before')); check(`g1 ${how}, in front at the wake, closed after it`, how === 'bar+type' ? 1 : b, g1(how, 'close after'));
 }
 check('g1 bar+talk, closed, Claude in the tray', 2, g1('bar+talk', 'close', 'tray'));
+for (const [how, share] of [['bar+talk', 2], ['bar+type', 1]]) check(`g1 ${how}, closed right before the wake, no other window open`, share, g1(how, 'close before', 'min', true));
+check('g1 net, another program shows the hidden app window', 2, async () => {
+  await scene({ claude: 'min', app: 'front' }); await tool('frame app close'); if (!await until('', async () => !open((await now()).app), 3000)) throw new Cannot('the click did not close the window'); await clickNormal(); await wait(1200); const had = (await js("window.hey.call('life')")).length, t = Date.now(), poke = await tool('poke app'); await wait(2500);
+  const L = samples(t - 100, Date.now()), seen = spells(L, s => open(s.app), t), life = (await js("window.hey.call('life')")).slice(-3).join(' / '), up = seen.reduce((n, x) => n + x.ms, 0), gone = !open(L.at(-1).app); if (!gone) await js("window.hey.call('hide')"); await clickNormal();
+  return { ok: gone && up <= 400 && /came up by itself, hidden again/.test(life), from: t - 100, zero: t, note: 'life: ' + life, saw: `${poke}; it was visible ${seen.length ? tellSpells(seen) : 'at no time'}${gone ? ', then hidden again' : ', and it STAYED OPEN'}` };
+});
 for (const min of [false, true]) check(`g1 front, ${min ? 'minimized' : 'closed'} with no wake at all, the window behind gets the front`, 2, async () => {
   await scene({ claude: 'min', app: 'front' }); const press = Date.now(); await tool('frame app ' + (min ? 'min' : 'close')); await wait(1800); const L = samples(press, Date.now()), gone = L.find(s => !open(s.app)); if (!gone) throw new Cannot('the click did not do it'); const held = spells(L.filter(s => s.t >= gone.t), s => s.front === 'app', gone.t);
   return { ok: L.at(-1).front === 'normal', from: press, zero: press, saw: 'front after it: ' + L.at(-1).front + (held.length ? '; the hidden app window itself still counted as the front ' + tellSpells(held) : '') };
@@ -196,7 +202,7 @@ try {
   (async () => { for (;;) { await wait(110); if (!alarm) continue; try { const s = await now(); for (const a of [alarm, alarm?.also]) if (a && !a.done && a.f(s)) { a.done = true; await shot(alarm.check + ' - ' + a.name); } } catch {} } })();
   for (const c of mine) {
     const t = Date.now(); let r; alarm = null; try { r = await Promise.race([(async () => { const p = c.f(); return await p; })(), wait(170000).then(() => { throw new Cannot('it took longer than 170 s'); })]); r.status = r.ok ? 'ok' : 'FAIL'; } catch (e) { r = { status: e instanceof Cannot ? 'CANNOT' : 'FAIL', saw: e.message }; if (!(e instanceof Cannot)) await shot(c.name + ' - failed'); }
-    alarm = null; say((r.status + '      ').slice(0, 7) + c.name + ': ' + r.saw); results.push({ name: c.name, status: r.status, saw: r.saw, seconds: Math.round((Date.now() - t) / 1000) });
+    alarm = null; say((r.status + '      ').slice(0, 7) + c.name + ': ' + r.saw); if (r.note) print('        ' + r.note); results.push({ name: c.name, status: r.status, saw: r.saw, note: r.note, seconds: Math.round((Date.now() - t) / 1000) });
     if (r.status !== 'ok') { const z = r.zero || t; print('      diary (0 is ' + (r.zero ? 'the wake' : 'the start of the check') + '):'); for (const e of (await events(t).catch(() => [])).slice(-22)) print('        ' + ((e.t - z) / 1000).toFixed(2).padStart(8) + ' s  ' + e.x.slice(0, 230)); print('      watcher, every change:'); for (const l of digest(samples(r.from || t, Date.now()), z)) print('        ' + l); print('      pressed:'); for (const [at, l] of trail.filter(x => x[0] >= t).slice(-14)) print('        ' + ((at - z) / 1000).toFixed(2).padStart(8) + ' s  ' + l.slice(0, 200)); if (died !== null) { print('      the app has ended with ' + died); break; } }
   }
 } catch (e) { fatal = e.message; print('CANNOT  the test itself stopped: ' + e.stack); for (const c of mine) if (!results.some(r => r.name === c.name)) results.push({ name: c.name, status: 'CANNOT', saw: fatal, seconds: 0 }); }

@@ -100,10 +100,17 @@ static class Tool {
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(PT p);
   [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
   static void Tap(int vk, bool shift, bool ctrl) { if (ctrl) Send(Key(0x11, false)); if (shift) Send(Key(0x10, false)); Send(Key(vk, false)); Thread.Sleep(8); Send(Key(vk, true)); if (shift) Send(Key(0x10, true)); if (ctrl) Send(Key(0x11, true)); }
-  static Point Frame(IntPtr h, int want) { // the middle of the minimize or close button, or of the title, as Windows itself sees it
-    RECT r; GetWindowRect(h, out r); foreach (int down in new int[] { 16, 12, 20, 24, 9, 30 }) { int a = 0, b = 0; for (int x = r.R - 2; x > r.L + 60; x -= 3) { IntPtr v; int y = r.T + down; SendMessageTimeout(h, 0x84, IntPtr.Zero, new IntPtr((y << 16) | (x & 0xffff)), 2, 400, out v); if (v.ToInt64() == want) { if (a == 0) a = x; b = x; if (want == 2 && a - b > 60) break; } else if (a != 0) break; } if (a != 0) return new Point((a + b) / 2, r.T + down); }
-    throw new Exception("could not find that part of the window's frame");
+  [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int DwmBounds(IntPtr h, int a, out RECT v, int n);
+  [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+  static Point Frame(IntPtr h, string what) { // where Windows drew the minimize and close buttons, or a spot on the title well away from them
+    RECT r, b; GetWindowRect(h, out r); if (DwmBounds(h, 5, out b, 16) != 0 || b.R <= b.L || b.B <= b.T) throw new Exception("Windows does not say where the buttons are"); int w = (b.R - b.L) / 3, y = r.T + (b.T + b.B) / 2;
+    return new Point(what == "close" ? r.L + b.R - w / 2 : what == "min" ? r.L + b.L + w / 2 : r.L + 170, y);
   }
+  // what GetForegroundWindow says 0, 50, 200 and 1000 ms after a press on the X or the minimize button
+  static volatile string fronts = ""; static volatile bool fronting;
+  static string Front1() { IntPtr f = GetForegroundWindow(); if (f == IntPtr.Zero) return "no window"; uint pid; GetWindowThreadProcessId(f, out pid); return "\"" + Text(f) + "\" (" + Proc(pid) + ", " + Cls(f) + "), IsWindowVisible " + IsWindowVisible(f) + (IsIconic(f) ? ", minimized" : ""); }
+  static void Fronts() { fronting = true; Stopwatch c = Stopwatch.StartNew(); fronts = "0 ms: " + Front1(); Thread t = new Thread(delegate() { foreach (int ms in new int[] { 50, 200, 1000 }) { int left = ms - (int)c.ElapsedMilliseconds; if (left > 0) Thread.Sleep(left); fronts += "; " + ms + " ms: " + Front1(); } fronting = false; }); t.IsBackground = true; t.Priority = ThreadPriority.Highest; t.Start(); }
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
   static string Do(string line) {
     string[] a = line.Split(' '); string rest = line.IndexOf(' ') < 0 ? "" : line.Substring(line.IndexOf(' ') + 1);
     switch (a[0]) {
@@ -111,9 +118,12 @@ static class Tool {
       case "look": return Look();
       case "click": return Click(int.Parse(a[1]), int.Parse(a[2]));
       case "move": Send(Mouse(int.Parse(a[1]), int.Parse(a[2]), 0x8001)); return "ok";
-      case "frame": { Point p = Frame(Win(a[1]), a[2] == "close" ? 20 : a[2] == "min" ? 8 : 2); return Click(p.X, p.Y); }
+      case "frame": { IntPtr f = Win(a[1]); if (!IsWindowVisible(f)) throw new Exception("that window is hidden already"); Point p = Frame(f, a[2]); string on = Click(p.X, p.Y); if (a[2] != "title") Fronts(); return on; }
+      case "fronts": { for (int i = 0; i < 60 && fronting; i++) Thread.Sleep(25); return fronts; }
+      case "poke": { IntPtr h = Win(a[1]); ShowWindow(h, 5); INPUT[] none = new INPUT[1]; SendInput(1, none, 40); bool ok = SetForegroundWindow(h); return "shown, SetForegroundWindow said " + ok + ", the front is then " + (GetForegroundWindow() == h ? "that window" : "another one"); }
+      case "aside": ShowWindow(Win(a[1]), 7); return "ok";
       case "client": { PT p = new PT(); ClientToScreen(Win(a[1]), ref p); return p.X + " " + p.Y; }
-      case "place": { IntPtr h = Win(a[1]); if (IsIconic(h)) ShowWindow(h, 4); SetWindowPos(h, IntPtr.Zero, int.Parse(a[2]), int.Parse(a[3]), int.Parse(a[4]), int.Parse(a[5]), 0x14); return "ok"; }
+      case "place": { IntPtr h = Win(a[1]); if (IsIconic(h) || IsZoomed(h)) ShowWindow(h, 4); SetWindowPos(h, IntPtr.Zero, int.Parse(a[2]), int.Parse(a[3]), int.Parse(a[4]), int.Parse(a[5]), 0x14); return "ok"; }
       case "keys": foreach (char c in rest) { short v = VkKeyScanW(c); if (v == -1) throw new Exception("no key for " + c); Tap(v & 0xff, (v & 0x100) != 0, false); Thread.Sleep(22); } return "ok";
       case "key": { int n = a.Length > 2 ? int.Parse(a[2]) : 1; for (int i = 0; i < n; i++) { switch (a[1]) { case "enter": Tap(0x0D, false, false); break; case "esc": Tap(0x1B, false, false); break; case "back": Tap(8, false, false); break; case "ctrl+back": Tap(8, false, true); break; default: throw new Exception("which key?"); } Thread.Sleep(20); } return "ok"; }
       case "shot": { Rectangle b = new Rectangle(0, 0, GetSystemMetrics(0), GetSystemMetrics(1)); if (a.Length > 5) b = new Rectangle(int.Parse(a[2]), int.Parse(a[3]), int.Parse(a[4]), int.Parse(a[5])); using (Bitmap m = new Bitmap(b.Width, b.Height)) { using (Graphics g = Graphics.FromImage(m)) { IntPtr from = GetDC(IntPtr.Zero), to = g.GetHdc(); bool ok = BitBlt(to, 0, 0, b.Width, b.Height, from, b.X, b.Y, 0x40CC0020); g.ReleaseHdc(to); ReleaseDC(IntPtr.Zero, from); if (!ok) throw new Exception("Windows gave no picture"); } m.Save(a[1], ImageFormat.Png); } return "ok"; }

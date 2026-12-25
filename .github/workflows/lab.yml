@@ -4,7 +4,6 @@ on:
     branches: [lab]
 permissions:
   contents: read
-concurrency: { group: lab, cancel-in-progress: true }
 jobs:
   test:
     runs-on: windows-latest
