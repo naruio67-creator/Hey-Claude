@@ -13,7 +13,7 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND'); app.commandLine.appendSwitch('no-proxy-server');
 protocol.registerSchemesAsPrivileged([{ scheme: 'hey', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
-let win = null, tray = null, helper = null, quitting = false, offBar = true, live = false, away = false;   // away: put away by the clock, so only you can bring it back
+let win = null, tray = null, helper = null, quitting = false, offBar = true, live = false;
 
 // ---- the few things it remembers itself: where the window was, and whether you know that closing keeps it listening ----
 const FILE = () => path.join(app.getPath('userData'), 'window.json');
@@ -28,10 +28,7 @@ const paintWindow = () => { nativeTheme.themeSource = { light: 'light', auto: 's
 
 // ---- the window ----
 const send = (what, ...a) => { if (win && !win.isDestroyed()) win.webContents.send('hey-' + what, ...a); };
-const show = why => { if (!win) return; if (!win.isVisible() || win.isMinimized()) wrote('opened: ' + why); away = false; if (win.isMinimized()) win.restore(); win.show(); win.focus(); };
-// Out of sight, by the clock. The keyboard goes back to the window behind it: Windows would leave it with the hidden one.
-const tuck = why => { wrote('hidden: ' + why); away = true; win.hide(); try { helper?.c.stdin.write('front\n'); } catch {} };
-const stayAway = () => { if (away && win && !win.isDestroyed() && win.isVisible()) { wrote('came up by itself, hidden again'); win.hide(); try { helper?.c.stdin.write('front\n'); } catch {} } };
+const show = () => { if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); };
 const seen = () => send('seen', win.isVisible() && !win.isMinimized());
 const spot = () => { // the last place, if a screen is still there
   const b = kept.bounds; if (!b) return { width: 900, height: 700 };
@@ -41,11 +38,10 @@ const spot = () => { // the last place, if a screen is still there
 const open = hidden => {
   win = new BrowserWindow({ ...spot(), minWidth: 340, minHeight: 480, show: false, title: 'Hey Claude', icon: path.join(__dirname, 'icon.ico'), backgroundColor: nativeTheme.shouldUseDarkColors ? '#170d1c' : '#f5eff8',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false } });
-  win.setMenu(null); if (kept.max) win.maximize(); if (hidden) { away = true; win.hide(); } else win.once('ready-to-show', () => show('it started'));
-  win.on('close', e => { const b = win.getNormalBounds(); kept.bounds = b; kept.max = win.isMaximized(); keep(); if (quitting) return; e.preventDefault(); tuck('the X or Alt+F4'); tellOnce(); });
+  win.setMenu(null); if (kept.max) win.maximize(); if (hidden) win.hide(); else win.once('ready-to-show', show);
+  win.on('close', e => { const b = win.getNormalBounds(); kept.bounds = b; kept.max = win.isMaximized(); keep(); if (quitting) return; e.preventDefault(); wrote('hidden: the X or Alt+F4'); win.hide(); tellOnce(); });
   win.on('session-end', () => wrote('Windows is shutting down or signing out')); win.on('unresponsive', () => wrote('the window froze')); win.on('responsive', () => wrote('the window came back'));
-  win.on('minimize', () => { if (offBar) { tuck('minimized, kept off the taskbar'); tellOnce(); } });
-  win.on('focus', stayAway); win.on('restore', stayAway); setInterval(stayAway, 700);
+  win.on('minimize', () => { if (offBar) { wrote('hidden: minimized, kept off the taskbar'); win.hide(); tellOnce(); } });
   for (const x of ['show', 'hide', 'minimize', 'restore']) win.on(x, seen);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); win.webContents.on('will-navigate', e => e.preventDefault());
   win.webContents.on('did-start-navigation', d => { if (d.isMainFrame && !d.isSameDocument) stopHelper(); });
@@ -58,7 +54,7 @@ const tellOnce = () => { if (kept.told || !tray) return; kept.told = true; keep(
 // ---- the icon by the clock ----
 const picture = url => { const big = nativeImage.createFromDataURL(url), out = nativeImage.createEmpty(); for (const s of [1, 1.25, 1.5, 2, 3]) out.addRepresentation({ scaleFactor: s, buffer: big.resize({ width: 16 * s, height: 16 * s, quality: 'best' }).toPNG() }); return out; };
 const menu = () => tray?.setContextMenu(Menu.buildFromTemplate([
-  { label: 'Open Hey Claude', click: () => show('the menu by the clock') }, { label: live ? 'Pause listening' : 'Start listening', click: () => send('menu', 'power') }, { label: 'Talk or type now', click: () => send('menu', 'try') }, { type: 'separator' }, { label: 'Exit', click: () => quit('Exit in the menu by the clock') }]));
+  { label: 'Open Hey Claude', click: show }, { label: live ? 'Pause listening' : 'Start listening', click: () => send('menu', 'power') }, { label: 'Talk or type now', click: () => send('menu', 'try') }, { type: 'separator' }, { label: 'Exit', click: () => quit('Exit in the menu by the clock') }]));
 
 // ---- the helper: Windows' own PowerShell, running helper.ps1. It works Claude's window and draws the pop-up ----
 const BOOT = "$l=New-Object Collections.Generic.List[string];while(($x=[Console]::In.ReadLine()) -ne '#RUN#'){$l.Add($x)};. ([scriptblock]::Create($l -join [char]10))";
@@ -81,7 +77,7 @@ const startup = want => { if (want !== 'state') app.setLoginItemSettings({ ...lo
 // ---- what the page may ask for, and nothing else ----
 const asks = {
   'helper-start': id => startHelper(+id), 'helper-write': (id, t) => { if (helper?.id === +id) helper.c.stdin.write(String(t)); }, 'helper-stop': id => { if (helper?.id === +id) stopHelper(); },
-  startup: want => startup(want === 'on' || want === 'off' ? want : 'state'), show: () => show('its own screen asked'), hide: () => tuck('Hide by the clock'), life: () => life, theme: t => { kept.theme = ['light', 'auto'].includes(t) ? t : 'dark'; keep(); paintWindow(); }, 'off-taskbar': on => { offBar = !!on; },
+  startup: want => startup(want === 'on' || want === 'off' ? want : 'state'), show, hide: () => { wrote('hidden: Hide by the clock'); win.hide(); }, life: () => life, theme: t => { kept.theme = ['light', 'auto'].includes(t) ? t : 'dark'; keep(); paintWindow(); }, 'off-taskbar': on => { offBar = !!on; },
   tray: o => { live = /^Listening/.test(o.tip); if (/^data:image\/png;base64,/.test(o.icon)) tray?.setImage(picture(o.icon)); tray?.setToolTip('Hey Claude\n' + String(o.tip).slice(0, 60)); menu(); return true; },
   shortcut: on => { globalShortcut.unregister(KEYS); return on ? globalShortcut.register(KEYS, () => send('shortcut')) : false; },
   'open-claude': () => shell.openExternal('claude://claude.ai/new'), 'mic-settings': () => shell.openExternal('ms-settings:privacy-microphone')
@@ -114,7 +110,7 @@ const CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-sr
 if (!app.requestSingleInstanceLock()) app.exit(0);      // already running: that copy gets the message below
 else if (says('--quit')) app.exit(0);                   // the installer asks a running copy to close; there is none
 else {
-  app.on('second-instance', (e, argv) => { if (argv.includes('--quit')) quit('the setup file asked it to'); else if (!argv.includes(HIDDEN)) show('it was started again' + argv.slice(1).filter(a => /^--?[a-z-]+$/.test(a)).map(a => ' ' + a).join('')); });
+  app.on('second-instance', (e, argv) => { if (argv.includes('--quit')) quit('the setup file asked it to'); else if (!argv.includes(HIDDEN)) show(); });
   app.on('window-all-closed', () => {}); app.on('before-quit', e => { if (!quitting) { e.preventDefault(); quit('Windows or another program asked it to'); } }); app.on('will-quit', () => globalShortcut.unregisterAll());
   app.whenReady().then(() => {
     session.defaultSession.setSpellCheckerEnabled(false);   // it would fetch a dictionary
@@ -129,7 +125,7 @@ else {
     const sound = d => !(d?.mediaTypes || []).includes('video') && d?.mediaType !== 'video';   // the microphone and copying a report: nothing else
     session.defaultSession.setPermissionRequestHandler((w, p, yes, d) => yes(p === 'clipboard-sanitized-write' || p === 'media' && sound(d)));
     session.defaultSession.setPermissionCheckHandler((w, p, o, d) => p === 'clipboard-sanitized-write' || p === 'media' && sound(d));
-    try { tray = new Tray(path.join(__dirname, 'icon.ico')); tray.setToolTip('Hey Claude'); tray.on('click', () => show('the icon by the clock')); tray.on('double-click', () => show('the icon by the clock')); menu(); } catch {}
+    try { tray = new Tray(path.join(__dirname, 'icon.ico')); tray.setToolTip('Hey Claude'); tray.on('click', show); tray.on('double-click', show); menu(); } catch {}
     open(says(HIDDEN));
     win.webContents.once('did-finish-load', () => { loaded = true; setTimeout(() => { if (!quitting && !win.webContents.isCrashed()) updater.good(); }, 12000); setTimeout(upCheck, 15000); });
     setInterval(() => { if (Date.now() - lastCheck > 24 * 3600e3) upCheck(); }, 600e3);
