@@ -22,14 +22,14 @@ public static class Eye {
 $a = $src.IndexOf('Add-Type -AssemblyName UIAutomationClient'); $b = $src.IndexOf('# ---- orders from the app'); . ([scriptblock]::Create($src.Substring($a, $b - $a)))
 $w = Claude-Main; if (-not $w) { Say 'no' 'window'; return }; $h = $w.Handle; [Hc]::WakeAccessibility($h); [Bar]::Show(); [Bar]::State('type'); Start-Sleep -Milliseconds 400; $bar = [Bar]::Handle; [void][Hc]::Front($bar); [void][Hc]::Veil($h); [Hc]::Unseen($h); Start-Sleep -Milliseconds 400; $me = [uint32]$PID
 Say 'start' ('front is the pop-up: ' + ([Hc]::Foreground() -eq $bar))
-foreach ($way in 'as it is', 'allow me right after', 'allow me before and after', 'lock before', 'not to be activated', 'switched off', 'give back', 'give back with an input', 'allow me and give back') {
+foreach ($way in 'as it is', 'quietly', 'allow me right after', 'allow me before and after', 'lock before', 'not to be activated', 'switched off', 'give back', 'give back with an input', 'allow me and give back') {
   foreach ($what in 'press', 'fill') {
     $sum = 0; $all = @(); $did = 0
     for ($i = 0; $i -lt 6; $i++) {
       if ([Hc]::Foreground() -ne $bar) { [void][Hc]::Front($bar) }; Start-Sleep -Milliseconds 250; $x = Pick @(Buttons $h) @('^dictate$') $null; $e = Find-Box $h; $p = $e.GetCurrentPattern($VP)
       if ($way -eq 'allow me before and after') { [void][Eye]::AllowSetForegroundWindow($me) }; $lock = ''; if ($way -eq 'lock before') { $lock = [Eye]::LockSetForegroundWindow(1) }; if ($way -eq 'not to be activated') { [Eye]::NoActivate($h, $true) }; if ($way -eq 'switched off') { [void][Eye]::EnableWindow($h, $false) }
       [Eye]::Begin($h, $bar, $(if ($way -eq 'give back') { 1 } elseif ($way -like '*give back*') { 2 } else { 0 }))
-      try { if ($what -eq 'press') { Press $x } else { $p.SetValue("words $i") }; $did++ } catch { $all += ' FAILED ' + $_.Exception.Message }
+      try { if ($way -eq 'quietly') { $q = $(if ($what -eq 'press') { [Quiet]::Press($h, 50000, $x.El.GetRuntimeId()) } else { [Quiet]::Write($h, $e.GetRuntimeId(), "words $i") }); if ($q -ne 0) { throw "said $q $([Quiet]::Why)" } } elseif ($what -eq 'press') { Press $x $true } else { $p.SetValue("words $i") }; $did++ } catch { $all += ' FAILED ' + $_.Exception.Message }
       if ($way -like 'allow me*') { $ok = [Eye]::AllowSetForegroundWindow($me) }
       Start-Sleep -Milliseconds 350; $all += [Eye]::End(); $sum += [Eye]::Total
       if ($way -eq 'lock before') { $lock2 = [Eye]::LockSetForegroundWindow(2) }; if ($way -eq 'not to be activated') { [Eye]::NoActivate($h, $false) }; if ($way -eq 'switched off') { [void][Eye]::EnableWindow($h, $true) }
