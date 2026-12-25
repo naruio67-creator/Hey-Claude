@@ -1150,7 +1150,7 @@ function Send-Typed($text) {
   $t = $script:talk; $order = $(if ($text.Length -le 60) { Order-In $text } else { '' })
   if ($order -eq 'new') { $t.mode = 'new'; $t.sent = 0; $t.busy = $false; $t.at = Now; [Bar]::You('', $false); [Bar]::Hint('New chat'); [Bar]::State('type'); return }
   if ($order -eq 'back') { Settle-Owed; $script:owe = $null; if ($t.sent -and -not $t.kept) { $t.kept = Keep-Chat $t.h 1500; $script:owe = $null }; $to = $(if ($t.mode -eq 'new' -and -not $t.sent) { $script:lastChat } else { Chat-Before $script:lastChat }); if ($to) { Use-Chat $to; $t.kept = $true; $t.mode = 'current'; $t.busy = $false; $t.at = Now; [Bar]::You('', $false); [Bar]::Claude('You are back in your last chat.'); [Bar]::State('done'); return } }
-  if ($order -eq 'end' -or $order -eq 'bye' -and $text -match 'bye|that.?s all') { End-Talk 'you ended the conversation'; return }
+  if ($order -eq 'end' -or ($order -eq 'bye' -and $text -match 'bye|that.?s all')) { End-Talk 'you ended the conversation'; return }
   $t.said = $text; $why = 'no window'; $opened = -not (Claude-Main); $h = Find-Claude $t.mode; $script:lost = $false
   if (Quit) { Let-Go $h; End-Talk 'closed'; return }
   if ($h) {
