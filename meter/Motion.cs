@@ -123,6 +123,8 @@ namespace ClaudeMeter
             }
         }
 
+        public void Tip(Sheet s, float share, int colour, float strong) { s.Spot(cx + mid * (float)Math.Sin(share * 2 * Math.PI), cy - mid * (float)Math.Cos(share * 2 * Math.PI), half * 2.1f, colour, strong); }
+
         // glint: where on the ring a light passes, 0 to 1, or below 0 for none.
         public void Draw(Sheet s, float share, int colour, float glint, float strong)
         {
@@ -160,6 +162,7 @@ namespace ClaudeMeter
         public List<RectangleF> Glass = new List<RectangleF>();
         public Theme Theme;
         public double Left = -1;  // what the ring shows, 0 to 1
+        public double Moved = -9; // when it last began to move
         public PointF Dial, Token; // their middles
         public float Reach;       // how large the dial is
         public bool Hangs;        // there is a token
@@ -206,6 +209,7 @@ namespace ClaudeMeter
         {
             if (v.Report == null) { numbers.Clear(); runs = false; return v; }
             v.Shown = new Dictionary<string, double>();
+            v.Moved = since;
             bool news = false;
             foreach (Limit l in v.Report.Limits)
             {
@@ -215,7 +219,7 @@ namespace ClaudeMeter
                 if (Math.Abs(n.To - l.Used) > 0.001) { n.From = n.Now; n.To = l.Used; news = true; }
                 if (still) n.From = n.Now = n.To;
             }
-            if (news) since = time;
+            if (news) v.Moved = since = time;
             runs = !still && time - since < Run;
             Move(time);
             foreach (Limit l in v.Report.Limits) v.Shown[l.Kind + l.Name] = numbers[l.Kind + l.Name].Now;
@@ -350,9 +354,11 @@ namespace ClaudeMeter
             foreach (Scene.Low low in what.Lows) // a number that is almost used up glows and fades, slowly
                 if (moves) sheet.Stamp(low.Glow, (low.Box.X + low.Box.Width / 2) * k, (low.Box.Y + low.Box.Height / 2) * k, 0, 1, 1, 0.42f + 0.42f * Sin(t * 2.7), !now.Clean || now.PlateTop.R < 128);
             // The ring glints now and then, and whenever it moves.
-            float glint = -1, since = (float)(t % Every(now));
+            float glint = -1, since = (float)(t - what.Moved);
+            if (since < 0 || since >= Glint) since = (float)(t % Every(now));
             if (moves && since < Glint) glint = Soft(since / Glint);
             p.Ring.Draw(sheet, (float)Math.Max(0, Math.Min(1, what.Left)), Sheet.Pre(now.Arc), glint, now.Clean ? 0.35f : 0.8f);
+            if (moves && !now.Clean && what.Left > 0.02 && what.Left < 0.99) p.Ring.Tip(sheet, (float)what.Left, Sheet.Pre(Painter.Blend(now.Arc, Color.White, 0.55f)), 0.42f + 0.16f * Sin(t * 1.9)); // its end glows
             if (now.Clean) Mark(cx, cy, reach);
             else if (moves) Rims(now, t);
             if (what.Hangs && p.Token == null) p.Token = Sprite.Make(15, 15, 15, 40, k, 2, g => Forge.DrawToken(g, 0, 0)).Sharpen(k < 1.6f ? 0.7f : 0.4f);
@@ -399,7 +405,7 @@ namespace ClaudeMeter
         // They are one and the same wave, each a little later than the one above it. So they flow side by side and never become a tangle.
         static void Voice(double t)
         {
-            float half = r.Height / 2, mid = r.Y + half, from = scene.Dial.X * k, length = r.Right - from, step = Math.Max(length / 1100, hush ? 5 : 2.5f);
+            float half = r.Height / 2, mid = r.Y + half, from = scene.Dial.X * k, length = r.Right - from, step = Math.Max(length / 1100, hush ? 5 : 2.5f), all = scene.Plate.Height < 40 ? 180 : 256; // fainter on the small plate, where the numbers fill it
             double clock = t * 0.22 + flow;
             int n = (int)(length / step) + 1, w = sheet.W, h = sheet.H;
             for (int j = 0; j <= n; j++)
@@ -407,7 +413,7 @@ namespace ClaudeMeter
                 float x = j * step, u = Math.Min(1, x / length), wide = (float)Math.Sqrt(Math.Max(0, 1 - u * u * u)), e = hush ? 0 : Ago(x / k / 900) * (1 - 0.3f * u);
                 double a = x / half * 2 * Math.PI;
                 heard[j] = e;
-                power[j] = 256 * Math.Min(1, Math.Min(u * 14, (1 - u) * 5)) * (0.34f + 0.60f * e);
+                power[j] = all * Math.Min(1, Math.Min(u * 14, (1 - u) * 5)) * (0.34f + 0.60f * e);
                 for (int i = 0; i < 4; i++)
                     knots[i][j] = mid + half * (height[i] * (0.5f + 0.5f * wide) + wide * (0.20f * Sin(a / 6.6 - clock * 0.9 + late[i] * 1.5 + 1) + 0.05f * Sin(a / 3.1 + clock * 0.6 + late[i])
                         + (e > 0.004f ? e * swing[i] * (0.46f * Sin(a / 2.6 - clock * 2.6 + late[i]) + 0.15f * Sin(a / 1.35 - clock * 3.7 + late[i] * 1.5 + 2)) : 0)));
@@ -673,6 +679,7 @@ namespace ClaudeMeter
                 float flat = (float)Math.Cos(roll), big = 0.62f + 0.62f * near;
                 if (Math.Abs(flat) < 0.28f) flat = flat < 0 ? -0.28f : 0.28f;
                 int which = i % kinds + (near < 0.38f ? kinds : 0);
+                if (near > 0.5f) sheet.Shadow(cast[i % kinds + kinds], x + 1.6f * k * big, y + 2.6f * k * big, Luck(i, 4) * 6.28 + t * spin * (Luck(i, 5) - 0.35) + sway * 0.5, big, big * flat, 0.34f * shown);
                 sheet.Stamp(cast[which], x, y, Luck(i, 4) * 6.28 + t * spin * (Luck(i, 5) - 0.35) + sway * 0.5, big, big * flat, shown * (0.62f + 0.38f * near) * (flat < 0 ? 0.85f : 1));
             }
         }
@@ -951,6 +958,7 @@ namespace ClaudeMeter
         // Every theme's own movement. Only the plate behind the words is painted here; what lies outside it, or right behind a word, is taken back or dimmed afterwards.
         static void Play(Theme now, double t)
         {
+            Glow(0, 0.5f, 64, Sheet.Pre(now.Arc), 0.13f + 0.05f * Sin(t * 0.9));
             switch (now.Motion)
             {
                 case Motion.Sparks: // candles on both sides, and embers that rise
@@ -1105,6 +1113,7 @@ namespace ClaudeMeter
                 double way = t / (13 - 4.5 * near) + Luck(i, 1), lap = Math.Floor(way), swing = t * (1.15 + 0.4 * Luck(i, 2)) + i * 1.9;
                 float p = (float)(way - lap), s = Sin(swing), c = (float)Math.Cos(swing), big = 0.60f + 0.55f * near;
                 float x = r.X + r.Width * Luck(i * 7 + (int)((long)lap & 0xffff), 50) + (19 * s + (p - 0.5f) * 70) * k * big, y = r.Y - 9 * k + p * (r.Height + 18 * k) - 4.5f * Math.Abs(s) * k;
+                if (near > 0.5f) sheet.Shadow(cast[i % kinds + kinds], x + 1.8f * k, y + 3 * k, 0.2 + 0.62 * c, big * (Luck(i, 4) < 0.5f ? -1 : 1), big * (0.72f + 0.28f * Sin(swing * 0.6 + i)), 0.32f * Soft(p * 6) * Soft((1 - p) * 6));
                 sheet.Stamp(cast[i % kinds + (near < 0.38f ? kinds : 0)], x, y, 0.2 + 0.62 * c, big * (Luck(i, 4) < 0.5f ? -1 : 1), big * (0.72f + 0.28f * Sin(swing * 0.6 + i)), Soft(p * 6) * Soft((1 - p) * 6) * (0.60f + 0.40f * near));
             }
         }
@@ -1319,6 +1328,7 @@ namespace ClaudeMeter
                 float near = (i + 0.5f) / count, speed = (15 + 22 * near) * k, length = r.Width + 40 * k;
                 double way = Luck(i, 1) + t * speed / length, hops = t * (0.95 + 0.4 * Luck(i, 2)) + Luck(i, 3);
                 float along = (float)(way - Math.Floor(way)), p = (float)(hops - Math.Floor(hops)), high = (11 + 15 * Luck(i, 4)) * 4 * p * (1 - p), big = 0.75f + 0.55f * near;
+                if (near > 0.4f) sheet.Shadow(cast[i % kinds + kinds], r.X - 18 * k + along * length, r.Bottom - (4 + high * 0.8f) * k, t * (2 + 2.6 * Luck(i, 5)) + i, big, big, 0.36f);
                 sheet.Stamp(cast[i % kinds + (near < 0.35f ? kinds : 0)], r.X - 20 * k + along * length, r.Bottom - (6.5f + high) * k, t * (2 + 2.6 * Luck(i, 5)) + i, big, big * (p < 0.08f || p > 0.92f ? 0.86f : 1), 0.62f + 0.38f * near);
             }
         }

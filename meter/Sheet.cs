@@ -136,8 +136,11 @@ namespace ClaudeMeter
                 }
         }
 
+        // The shadow of a small picture.
+        public void Shadow(Sprite s, float x, float y, double turn, float wide, float tall, float shown) { Stamp(s, x, y, turn, wide, tall, shown, false, 0xff0000); }
+
         // Puts a small picture somewhere, turned (in radians) and stretched. light: it shines on what is there instead of covering it.
-        public void Stamp(Sprite s, float x, float y, double turn, float wide, float tall, float shown, bool light = false)
+        public void Stamp(Sprite s, float x, float y, double turn, float wide, float tall, float shown, bool light = false, uint only = 0xff00ff)
         {
             int k = (int)(shown * 256);
             if (k <= 0) return;
@@ -166,7 +169,7 @@ namespace ClaudeMeter
                     uint rb = ((p & 0xff00ff) * w0 + (q & 0xff00ff) * w1 + (r & 0xff00ff) * w2 + (t & 0xff00ff) * w3) >> 8 & 0xff00ff;
                     uint ag = ((p >> 8 & 0xff00ff) * w0 + (q >> 8 & 0xff00ff) * w1 + (r >> 8 & 0xff00ff) * w2 + (t >> 8 & 0xff00ff) * w3) >> 8 & 0xff00ff;
                     if (k < 256) { rb = rb * (uint)k >> 8 & 0xff00ff; ag = ag * (uint)k >> 8 & 0xff00ff; }
-                    int over = (int)(rb | ag << 8);
+                    int over = only == 0xff00ff ? (int)(rb | ag << 8) : (int)((ag & only) << 8);
                     d[i] = light ? Add(d[i], over) : Mix(d[i], over);
                 }
             }
@@ -382,7 +385,7 @@ namespace ClaudeMeter
                     var info = new Header { Size = 40, Width = s.W, Height = -s.H /* from the top down */, Planes = 1, Bits = 32 };
                     dc = CreateCompatibleDC(screen);
                     image = CreateDIBSection(screen, ref info, 0, out bits, IntPtr.Zero, 0);
-                    if (image == IntPtr.Zero) { Dispose(); return; }
+                    if (image == IntPtr.Zero) { Dispose(); Native.Paint(window, s.Face, at, alpha); return; } // the slower way
                     before = SelectObject(dc, image);
                     w = s.W; h = s.H;
                 }

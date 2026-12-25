@@ -33,6 +33,7 @@ namespace ClaudeMeter
         public float Fade = 1; // how far the shown project has appeared
         public float Clear;    // how far the plate has faded away, 0 to 1
         public Dictionary<string, double> Shown; // while a number runs to its new value: what it shows now, by kind and name
+        public double Moved = -9;                // when the numbers last began to run
 
         public double Used(Limit l) { double u; return Shown != null && Shown.TryGetValue(l.Kind + l.Name, out u) ? u : l.Used; }
     }
@@ -286,6 +287,7 @@ namespace ClaudeMeter
                             }
                     });
                 scene.Left = WeekLeft(v);
+                scene.Moved = v.Moved;
                 scene.Token = new PointF(x + 14, mid - 4);
                 scene.Hangs = !clean;
                 Sheet words = Sheet.Get(scene.Front.W, scene.Front.H);
@@ -572,6 +574,7 @@ namespace ClaudeMeter
                                 g.FillEllipse(dot, glass[glass.Count - 1].Right - (clean ? 3 : 8), 22.5f - (n - 1) * 1.8f + i * 3.6f - 1.2f, 2.4f, 2.4f);
                 });
             scene.Left = WeekLeft(v);
+            scene.Moved = v.Moved;
             Sheet words = Sheet.Get(scene.Front.W, scene.Front.H);
             using (var g = Graphics.FromImage(words.Face))
             using (var tiny = Fonts.Make(Fonts.Quiet, Snap(clean ? 11 : 10.4f)))
