@@ -5,7 +5,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 // ---- what the person chose, kept on this PC ----
 const KEY = 'hey-claude';
 let kept = {}; try { kept = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
-const set = Object.assign({ on: false, quiet: true, fresh: true, chime: true, mic: '', ease: 5, only: false, print: null, show: 'bar', type: false, tray: true, pad: 700, solid: 70, size: 100, spot: '', chat: '', hang: 6, keys: true, theme: 'dark', simple: true }, kept);
+const set = Object.assign({ on: false, quiet: true, fresh: true, chime: true, mic: '', ease: 5, only: false, print: null, show: 'bar', type: false, tray: true, pad: 700, solid: 70, size: 100, spot: '', chat: '', hang: 6, idle: 15, keys: true, theme: 'dark', simple: true }, kept);
 const paintRows = () => { root.classList.toggle('simple', set.simple); $('lookNow').textContent = { dark: 'Dark', light: 'Light' }[set.theme] || 'Same as Windows'; $('chatsNow').textContent = set.fresh ? 'New each time' : 'Same chat'; $('voiceNow').textContent = set.only ? 'Only me' : 'Anyone'; };   // three tabs or five, and what each row in Settings is now
 const keep = () => { paintRows(); try { localStorage.setItem(KEY, JSON.stringify(set)); } catch {} };
 paintRows();
@@ -46,7 +46,7 @@ const clock = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute:
 
 const say = (mode, text) => { root.classList.toggle('live', mode === 'live'); root.classList.toggle('bad', mode === 'bad'); $('stateText').textContent = text; };
 let heardTimer; const heard = () => { root.classList.add('heard'); clearTimeout(heardTimer); heardTimer = setTimeout(() => root.classList.remove('heard'), 1800); };
-const VERSION = '4.1', BUILT = '2026-12-24';
+const VERSION = '4.2', BUILT = '2026-12-24';
 let errors = []; try { errors = JSON.parse(localStorage.getItem(KEY + '-errors')) || []; } catch {}
 const error = (code, text) => { errors.push({ code, text, at: new Date().toLocaleString(), v: VERSION }); errors = errors.slice(-12); try { localStorage.setItem(KEY + '-errors', JSON.stringify(errors)); } catch {} paintErrors(); };
 const paintErrors = () => { const e = errors.at(-1); $('version').textContent = 'Version ' + VERSION + ' for Windows'; $('updatesNow').textContent = VERSION; $('lastError').textContent = e ? 'Last error: ' + e.code + ', ' + e.at : 'No errors so far'; $('clear').hidden = !e; };
@@ -96,7 +96,8 @@ const icon = on => {
 
 const about = () => ({ bar: set.type ? ', and type in the pop-up.' : ', and talk. The pop-up shows it all.', quiet: ', and talk. Nothing opens, Claude answers out loud.', full: set.type ? ', and Claude opens, ready to type.' : ', and Claude opens, listening.' })[set.show];
 let mode = { show: 'bar', type: false };   // what the current "Hey Claude" is doing
-let desk, live = false, starting = false, busyAt = 0, talking = ''; // talking: 'voice' or 'typed' while the pop-up or background conversation runs
+let desk, live = false, starting = false, busyAt = 0, early = false, talking = '';   // early: from "Hey Claude" until Claude can hear; the app listens along by itself then
+// // talking: 'voice' or 'typed' while the pop-up or background conversation runs
 
 // ---- chime ----
 // Two sounds that cannot be mixed up: one soft low note when it heard you, and the bright rising one when you can talk. In the background, where nothing shows, a falling one says that it did not work.
@@ -140,9 +141,9 @@ const answer = (tag, text, ready) => {
   if (tag === 'title') { set.chatName = text.slice(0, 200); keep(); return; }
   if (tag === 'talk') { addAnswer(text); return; }
   if (!/^(go|said|turn)$/.test(tag)) note(tag + (text ? ': ' + text : ''));
-  if (tag === 'ready') { sinceSignIn = parseInt(text, 10); ready.ok(); order('tray ' + (set.tray ? 'on' : 'off')).catch(() => {}); tell(look()); tell('hang ' + set.hang); for (const u of new Set(recent.map(r => r.u))) if (u) tell('knows ' + u); tell('spot ' + (set.spot || 'none')); if (set.chat) tell('chat ' + set.chat + (/^[\x20-\x7e]+$/.test(set.chatName || '') ? ' ' + set.chatName : '')); return; }
+  if (tag === 'ready') { sinceSignIn = parseInt(text, 10); ready.ok(); order('tray ' + (set.tray ? 'on' : 'off')).catch(() => {}); tell(look()); tell('hang ' + set.hang); tell('idle ' + set.idle); for (const u of new Set(recent.map(r => r.u))) if (u) tell('knows ' + u); tell('spot ' + (set.spot || 'none')); if (set.chat) tell('chat ' + set.chat + (/^[\x20-\x7e]+$/.test(set.chatName || '') ? ' ' + set.chatName : '')); return; }
   if (tag === 'moved') { set.spot = text; keep(); return; }
-  if (tag === 'said') { write(false); return; }
+  if (tag === 'said' || tag === 'passed') { write(false); return; }
   if (tag === 'turn') { if (talking === 'voice') write(true); return; }
   if (tag === 'ask') { chime(); return; }
   if (tag === 'sent') return;
@@ -160,7 +161,8 @@ const answer = (tag, text, ready) => {
   if (tag === 'taskbar') { error('HC-17', 'Could not take the app off the taskbar: ' + text); return; }
   if (tag === 'pace') { set.pad = Math.max(200, Math.min(2000, set.pad + (text === 'slower' ? 400 : -100))); keep(); return; }   // learns the shortest wait that loses nothing
   if (tag === 'missed') { error('HC-12', 'Claude did not pick up what was said'); chime(); write(true); return; }
-  if ((tag === 'ok' || tag === 'already') && waits) chime();   // already in a voice chat: then Claude hears you too
+  if ((tag === 'ok' && !/already/.test(text) || tag === 'already') && waits) chime();   // already in a voice chat: then Claude hears you too. Talking already? Then no chime through your words
+  if (early && tag !== 'ok') write(false);
   busyAt = 0;
   if (tag === 'skip') { $('last').textContent = 'Heard you, but stayed quiet because ' + (text || 'an app') + ' was full screen.'; settle(); return; }
   if (tag === 'ok' && set.out) { set.out = 0; keep(); }   // it works again
@@ -175,7 +177,7 @@ const answer = (tag, text, ready) => {
   if (tag === 'error') trouble('HC-10|Something went wrong while opening Claude.');
 };
 const settle = () => { $('say').textContent = live ? (talking === 'voice' ? 'Say "That\'s all" when you are done.' : talking ? 'Press the X on the pop-up when you are done.' : outUntil() ? 'Claude is used up until ' + outTime() + '. I stay quiet until then.' : 'Say "Hey Claude"' + about()) : root.classList.contains('bad') ? '' : 'Press the button and it starts listening.'; if (live) say('live', talking === 'voice' ? 'Talking with Claude' : talking ? 'Waiting for you to type' : 'Listening'); $('try').textContent = talking ? 'Stop' : set.type ? 'Open it now' : 'Start talking now'; };
-const write = on => worker?.postMessage({ type: 'write', on });
+const write = (on, first) => { early = false; worker?.postMessage({ type: 'write', on, first }); };   // first: right behind "Hey Claude"
 const look = () => 'look ' + (set.solid / 100).toFixed(2) + ' ' + (set.size / 100).toFixed(2) + ' ' + (isLight() ? 'light' : 'dark');
 const tell = line => helper?.c.stdin.write(line + '\n').catch(() => {});
 
@@ -201,6 +203,7 @@ const wake = async (byVoice, score, same) => {
   busyAt = Date.now(); note((byVoice ? 'heard the phrase, score ' + score.toFixed(2) + (same != null ? ', voice match ' + same.toFixed(2) : '') : 'started by hand') + ', ' + ({ bar: 'pop-up', quiet: 'background', full: 'full Claude' })[mode.show] + (mode.type ? ', typing' : '') + (set.fresh ? ', new chat' : ', same chat'));
   if (byVoice) $('last').textContent = 'Last heard at ' + clock() + '.';
   if (live) say('live', 'Opening Claude');
+  if (!mode.type) { write(true, byVoice); early = true; }   // what you say from here on is not lost, also while Claude is still getting ready
   try { await order('wake ' + (set.fresh ? 'new' : 'current') + ' ' + (byVoice && set.quiet ? 'skipfull' : 'no') + ' ' + mode.show + ' ' + (mode.type ? 'type' : 'talk') + ' ' + set.pad); }
   catch (e) {
     note(String(e.message)); busyAt = 0; settle();
@@ -222,7 +225,7 @@ const launchEngine = () => new Promise((ok, no) => {
     else if (m.type === 'ready') { worker = w; w.postMessage({ type: 'ease', ease: set.ease }); w.postMessage({ type: 'seen', seen: !document.hidden }); tellOwner(); ok(); }
     else if (m.type === 'error') { w.terminate(); note('listener: ' + m.text); no(new Error(m.text)); if (worker === w) { worker = null; if (live) { live = false; stopMic(); setTimeout(turnOn, 1500); } } }
     else if (m.type === 'level') { lastSound = Date.now(); if (live && !document.hidden) lean(m.v); if (talking === 'voice' && mode.show === 'bar') tell('lv ' + m.v.toFixed(2)); }
-    else if (m.type === 'words') { if (talking === 'voice' && m.text) tell('words ' + m.text.replace(/[^\x20-\x7e]/g, '')); }
+    else if (m.type === 'words') { if ((talking === 'voice' || early) && m.text) tell('words ' + m.text.replace(/[^\x20-\x7e]/g, '')); }
     else if (m.type === 'alive') lastSound = Date.now();
     else if (m.type === 'wake' && live) wake(true, m.score, m.same);
     else if (m.type === 'learned') learned(m.v);
@@ -399,6 +402,8 @@ for (const id of ['solid', 'size']) { $(id).value = set[id]; fill($(id)); $(id).
 paintBar();
 const paintHang = () => { $('hang').value = set.hang; fill($('hang')); $('hangText').textContent = set.hang + ' seconds'; };
 $('hang').oninput = e => { set.hang = +e.target.value; keep(); paintHang(); tell('hang ' + set.hang); }; paintHang();
+const paintIdle = () => { $('idle').value = set.idle || 65; fill($('idle')); $('idleText').textContent = set.idle ? set.idle + ' seconds' : 'Never'; };   // how long the typing pop-up waits; all the way to the right: it stays
+$('idle').oninput = e => { set.idle = +e.target.value > 60 ? 0 : +e.target.value; keep(); paintIdle(); tell('idle ' + set.idle); }; paintIdle();
 $('move').onclick = () => order('place').catch(x => note(x.message));
 $('back').onclick = () => { set.spot = ''; keep(); order('spot none').then(() => order('place')).catch(x => note(x.message)); };
 $('ease').value = set.ease; fill($('ease')); $('ease').oninput = e => { set.ease = +e.target.value; keep(); fill(e.target); worker?.postMessage({ type: 'ease', ease: set.ease }); };
