@@ -66,7 +66,7 @@ public static class Hc {
   // Is a "Hey Claude" waiting, or is the app closing? The sound level comes in all the time and does not count.
   public static bool Urgent { get { lock (lines) { if (closed) return true; foreach (string l in lines) if (l.StartsWith("wake")) return true; return false; } } }
   public static void Listen() {
-    System.Threading.Thread t = new System.Threading.Thread(delegate() { for (;;) { string l = Console.In.ReadLine(); lock (lines) { if (l == null) closed = true; else if (l.StartsWith("words ")) { words = l.Substring(6).Trim(); wordsAt = Environment.TickCount; wordsNew = true; wordsGood = false; } else if (l.StartsWith("words= ")) { words = l.Substring(7).Trim(); wordsNew = wordsGood = true; } else { if (l.StartsWith("wake")) { words = ""; wordsNew = wordsGood = false; } lines.Enqueue(l); } System.Threading.Monitor.PulseAll(lines); } if (l == null) return; } });
+    System.Threading.Thread t = new System.Threading.Thread(delegate() { for (;;) { string l = Console.In.ReadLine(); lock (lines) { if (l == null) closed = true; else if (l.StartsWith("words ")) { words = l.Substring(6).Trim(); wordsAt = Environment.TickCount; wordsNew = true; wordsGood = false; } else if (l.StartsWith("words= ")) { words = l.Substring(7).Trim(); wordsNew = wordsGood = true; } else { if (l.StartsWith("wake") || l.StartsWith("only")) { words = ""; wordsNew = wordsGood = false; } lines.Enqueue(l); } System.Threading.Monitor.PulseAll(lines); } if (l == null) return; } });
     t.IsBackground = true; t.Start();
   }
   // What the app itself made of your words since "Hey Claude", or since Claude's last answer. Kept apart from the orders, so nothing you say while Claude gets ready is lost.
@@ -735,8 +735,8 @@ function Mind-Front($since) {
 }
 
 # ---- moving around in Claude ----
-function Quit { [Bar]::Cancelled -or $script:asked -or ($script:leftText -and -not $script:talk -and (Asked-Already)) }
-$looked = ''; function Asked-Already { # the question about how much is left, while Claude is still getting ready
+function Quit { [Bar]::Cancelled -or $script:asked -or ($script:starting -and $script:leftText -and (Asked-Already)) }
+$looked = ''; $starting = $false; function Asked-Already { # the question about how much is left, while Claude is still getting ready
   if (-not [Hc]::Words -or [Hc]::WordsAgo -lt $(if ([Hc]::WordsGood) { 550 } else { 1600 })) { return $false }
   $w = [Hc]::Words; if ($w -eq $script:looked) { return $false }; $script:looked = $w; $script:asked = Asks-Left $w $true; return $script:asked
 }
@@ -979,7 +979,7 @@ function Mind-Chat($t, $now) { if (-not $t.kept -and $now - $t.keptAt -gt 500) {
 $loud = ''; function Keep-Loud { try { $r = [Sound]::Loud(@(Get-Process -Name 'Hey Claude' -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.Id })) } catch { $r = 'failed' }; if ($r -ne $script:loud) { $script:loud = $r; Say 'note' ('chimes kept at full volume: ' + $r) } }
 function Begin-Voice($mode, $view, $skipFull, $pad) {
   if ($skipFull) { $f = [Hc]::FullScreen(); if ($f) { Say 'skip' $f.Trim(); return } }
-  $script:asked = $false; $script:looked = ''; Say 'go' ''; $c = [Diagnostics.Stopwatch]::StartNew(); $full = $view -eq 'full'
+  $script:asked = $false; $script:looked = ''; $script:starting = $true; Say 'go' ''; $c = [Diagnostics.Stopwatch]::StartNew(); $full = $view -eq 'full'
   if ($view -eq 'bar') { [Bar]::Show(); [Bar]::State('open') } else { [Bar]::Quiet() }
   $fore = [Hc]::Foreground(); $w = Claude-Main; $h = $(if ($w) { $w.Handle } else { $null }); $b = @(); $opened = -not $h
   if ($h) {
@@ -1006,7 +1006,7 @@ function Begin-Voice($mode, $view, $skipFull, $pad) {
   if (Quit) { [void][Bar]::TakeClick(); [void](Hang-Up $h); Say 'ended' 'closed before it started'; Stage-Off $false; return }
   if ($got.how -ne 'on') { if ($got.how -eq 'pressed') { [void](Hang-Up $h) }; $m = Limit-Seen $h; if ($got.how -eq 'asks' -and -not $m) { Say 'asks' $got.names; Stage-Off $false; [Bar]::You('', $false); Message 'Claude shows a message that needs you first. Press the arrow to open Claude.' 15000; return }; [Bar]::Hide(); Stage-Off $false; if ($m) { Limited $m } else { Say $got.how $got.names }; return }
   $early = $got.mute -or (Said-Enough ([Hc]::Words)); if (-not $early) { Keep-Loud; Start-Sleep -Milliseconds $(if ($got.sure) { 120 } else { [Math]::Max(500, $pad) }); $early = Said-Enough ([Hc]::Words) }
-  $script:talk = New-Talk $h $view; $script:talk.early = $early; $script:talk.mute = $got.mute; $script:talk.sure = $got.sure; [Bar]::State('listen'); if ($early) { [Bar]::You(([Hc]::Words), $true) }; if ($mode -ne 'new' -and $script:lost) { [Bar]::Hint('I could not open your last chat, so this is a new one') }
+  $script:starting = $false; $script:talk = New-Talk $h $view; $script:talk.early = $early; $script:talk.mute = $got.mute; $script:talk.sure = $got.sure; [Bar]::State('listen'); if ($early) { [Bar]::You(([Hc]::Words), $true) }; if ($mode -ne 'new' -and $script:lost) { [Bar]::Hint('I could not open your last chat, so this is a new one') }
   if (-not $early -and [Hc]::Words) { Guess-Words ([Hc]::Words) }
   Say 'ok' ([string]$c.ElapsedMilliseconds + ' ms' + $(if ($early) { ', you were talking already' })); Say 'note' ('voice: ' + $got.when + ' ms'); if ($early) { Keep-Loud }
 }
@@ -1319,7 +1319,7 @@ function Signed-In-Ago {
 
 # ---- orders from the app ----
 function Obey($line) {
-  $a = $line.Trim().Split(' ')
+  $a = $line.Trim().Split(' '); $script:starting = $false
   switch ($a[0]) {
     'wake' { # wake <new|current> <skipfull|no> <bar|quiet|full> <type|talk> <pad>
       $script:lastWake = $a; $script:lone = 0; $script:only = 0
@@ -1335,7 +1335,7 @@ function Obey($line) {
       elseif ($a.Count -gt 2 -and $own.ContainsKey($a[1])) { $w = [regex]::Unescape(($a[2..($a.Count - 1)] -join ' ')).ToLowerInvariant() -replace [string][char]0x2019, "'"; $w = @($w -split '[^\w'']+' | Where-Object { $_ } | ForEach-Object { [regex]::Escape($_) }) -join '\W+'; if ($w) { $own[$a[1]] += $w } }
     }
     'seen' { [Sound]::Seen = $a[1] -eq 'on' }
-    'only' { $script:onlyIn = $a[1]; $script:only = (Now) + 9000; [Hc]::NoWords() }
+    'only' { $script:onlyIn = $a[1]; $script:only = (Now) + 9000 }
     'left' { $script:leftText = $(if ($line.Length -gt 6) { $line.Substring(5).Trim() -replace [string][char]31, "`n" } else { '' }) }      # what to answer to "how much do I have left?"; nothing while the meter is off
     'ears' { $script:ears = $a[1] -eq 'on' }
     'idle' { $script:typeWait = $(if ([float]$a[1] -le 0) { 0 } else { [Math]::Max(3000, [Math]::Min(600000, [int]([float]$a[1] * 1000))) }) }

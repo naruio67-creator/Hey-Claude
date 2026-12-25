@@ -3,14 +3,14 @@
 {
 const hey = window.hey, hc = window.heyApp, $ = id => document.getElementById(id), set = hc.set;
 let on = false, there = true, old = 'none', use = null, look = {}, moving = false;
-const main = l => l.kind === 'session' || l.kind === 'weekly_all', name = l => l.kind === 'session' ? 'Session' : l.kind === 'weekly_all' ? 'Week' : l.name;
+const main = l => l.kind === 'session' || l.kind === 'weekly_all', name = l => l.kind === 'session' ? 'Session' : l.kind === 'weekly_all' ? 'Weekly' : l.name;
 const left = l => Math.max(0, Math.min(100, Math.round(100 - l.used))), shown = l => look.used ? 100 - left(l) : left(l), word = () => look.used ? 'used' : 'left';
 const fresh = () => (use?.limits || []).filter(l => !l.resets || l.resets > Date.now()), firsts = () => fresh().filter(main);
 const when = ms => { const d = new Date(ms), t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5); return days < 1 ? 'at ' + t : days < 2 ? 'tomorrow at ' + t : d.toLocaleDateString([], { weekday: 'long' }) + ' at ' + t; };
 const aged = () => use?.at && Date.now() - use.at > 9e5 ? 'This was at ' + new Date(use.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '.' : '';
 
 // ---- the words: for the pop-up, and for saying it ----
-const lines = () => fresh().map(l => name(l) + ': ' + shown(l) + '% ' + word() + (l.resets ? ', new ' + when(l.resets) : ''));
+const lines = () => fresh().map(l => name(l) + ': ' + shown(l) + '% ' + word() + (l.resets ? ', starts over ' + when(l.resets) : ''));
 const spoken = () => {
   const [a, b] = firsts(), of = l => l.kind === 'session' ? 'this session' : 'this week', part = l => (look.used ? 'You have used ' + shown(l) + ' percent of ' + of(l) : left(l) ? 'You have ' + left(l) + ' percent of ' + of(l) + ' left' : 'You have used up ' + of(l));
   return [a, b].filter(Boolean).map(l => part(l) + '.' + (l.resets ? ' It starts over ' + when(l.resets) + '.' : '')).join(' ');
@@ -22,7 +22,7 @@ const paint = () => {
   const list = fresh(), ok = on && list.length > 0, setUp = on && /^(NotInstalled|SignedOut)$/.test(use?.state);
   $('meterNow').textContent = !on ? 'Off' : firsts()[0] ? shown(firsts()[0]) + '% ' + word() : ''; $('mOn').checked = on || moving; $('mOn').disabled = moving || !there; $('mRest').hidden = !on;
   $('mNote').textContent = !there ? 'The meter part is missing. A virus scanner may have taken it' : moving ? 'Moving your Claude Meter in here' : on ? ok ? aged() : why() : old !== 'none' ? 'Takes over from your Claude Meter with all its settings, and removes the old app' : 'Needs Claude Code, signed in to your account';
-  $('mSetup').hidden = !setUp; $('mBars').hidden = !ok; const box = $('mBars'); box.textContent = '';
+  $('mSetup').hidden = !setUp; $('mRest').classList.toggle('bare', setUp); $('mBars').hidden = !ok; const box = $('mBars'); box.textContent = '';
   for (const l of ok ? list : []) {
     const d = document.createElement('div'), t = document.createElement('p'), v = document.createElement('span'), b = document.createElement('i'), s = document.createElement('small'), n = left(l); d.className = 'limit' + (n <= 10 ? ' low' : ''); b.style.setProperty('--left', shown(l) + '%');
     t.textContent = name(l); v.textContent = shown(l) + '% ' + word(); t.append(v); s.textContent = l.resets ? 'Starts over ' + when(l.resets) : ''; d.append(t, b, s); box.append(d);
@@ -31,7 +31,7 @@ const paint = () => {
   const h = $('left'), f = firsts(); h.hidden = !on || !f.length; h.textContent = f.map(l => name(l) + ' ' + shown(l) + '%').join('  \u00b7  ') + ' ' + word();
   $('moveIn').hidden = on || !moving && (old === 'none' || later); hc.tell('left ' + (ok && firsts().length ? lines().concat(aged() || []).join('\x1f').replace(/[^\x1f\x20-\x7e]/g, ' ') : ''));   // the helper answers with this, without a round trip
 };
-let later = false;
+let later = false, turn = 0;   // turn: the moment at which the next limit starts over
 
 // ---- quiet until the exact minute ----
 const spent = () => { // Claude is used up when the session or the week is, and there is no extra usage left to go on with
@@ -41,7 +41,7 @@ const spent = () => { // Claude is used up when the session or the week is, and 
 // ---- what the meter reports ----
 const got = (tag, text) => {
   let m = {}; try { m = JSON.parse(text); } catch { }
-  if (tag === 'usage') { const was = use?.state; use = m; if (m.state !== was) hc.note('meter: ' + m.state + (m.detail && m.state !== 'Ready' ? ', ' + m.detail : '')); hc.usedUp(spent()); paint(); }
+  if (tag === 'usage') { const was = use?.state; use = m; if (m.state !== was) hc.note('meter: ' + m.state + (m.detail && m.state !== 'Ready' ? ', ' + m.detail : '')); hc.usedUp(spent()); paint(); clearTimeout(turn); const next = Math.min(...fresh().map(l => l.resets || Infinity)); if (next < Date.now() + 864e5) turn = setTimeout(() => { paint(); window.meter.refresh(); }, next - Date.now() + 1500); }
   else if (tag === 'look') { look = m; paint(); hc.tell('seen ' + (document.hidden && !window.meter.waving() ? 'off' : 'on')); }
   else if (tag === 'low') { hc.note('meter warned: ' + (m.lines || []).join(' ')); if (set.sayLow !== false && !(m.full && set.quiet)) hey.call('meter-tell', 'say Claude is running low. ' + firsts().filter(l => (m.lines || []).some(t => t.startsWith(l.kind === 'session' ? 'Session' : 'Weekly'))).map(l => left(l) + ' percent of this ' + (l.kind === 'session' ? 'session' : 'week') + ' is left.' + (l.resets ? ' It starts over ' + when(l.resets) + '.' : '')).join(' ')); }
   else if (tag === 'open') hc.go('meter');
