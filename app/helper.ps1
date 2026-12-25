@@ -308,11 +308,13 @@ public static class Sound {
 public static class Bar {
   static readonly object gate = new object();
   static string you = "", claude = "", state = "listen", hint = ""; static bool guess, want, fromStart; static float level, shownLevel, left = -1;
+  static string youBefore = "", claudeBefore = "";   // the last question and answer, while a reply is being typed under them
   static BarForm form; static string clicked = "", typed = "", moved = ""; static IntPtr handle; static bool cancel; static float see = .7f, big = 1f; static bool placedByHand, fromTop; static int spotX, spotY, scroll;
   public const int W = 640;
   static volatile bool light;   // the colours: each one for dark, and for light
   public static void Theme(bool l) { light = l; }
-  static Color Tone(int dark, int bright) { return Color.FromArgb(unchecked((int)0xFF000000) | (light ? bright : dark)); }
+  static Color Tone(int dark, int bright) { return Tone(255, dark, 255, bright); }
+  static Color Tone(int darkSolid, int dark, int brightSolid, int bright) { return light ? Color.FromArgb(brightSolid, Color.FromArgb(bright)) : Color.FromArgb(darkSolid, Color.FromArgb(dark)); }
   public static void Look(float solid, float size) { lock (gate) { see = Math.Max(.15f, Math.Min(1, solid)); big = Math.Max(.6f, Math.Min(2, size)); } }
   public static void Spot(bool set, int x, int y, bool top) { lock (gate) { placedByHand = set; spotX = x; spotY = y; fromTop = top; } }
   public static string TakeMove() { lock (gate) { string m = moved; moved = ""; return m; } }
@@ -330,7 +332,7 @@ public static class Bar {
   }
   // state: open (waking Claude), listen, think, answer, ask, missed, note (a message from the app), place (being moved),
   // type (it has the keyboard and waits for Enter), done (the answer is there; typing starts a new question), over (closed, but the mouse is still on it)
-  public static void Show() { Start(); lock (gate) { you = claude = hint = ""; state = "listen"; guess = false; want = true; cancel = false; clicked = typed = ""; left = -1; scroll = 0; fromStart = false; } }
+  public static void Show() { Start(); lock (gate) { you = claude = hint = youBefore = claudeBefore = ""; state = "listen"; guess = false; want = true; cancel = false; clicked = typed = ""; left = -1; scroll = 0; fromStart = false; } }
   public static void Hide() { lock (gate) { want = false; left = -1; } }
   public static bool Showing { get { lock (gate) return want; } }
   public static string TakeText() { lock (gate) { string t = typed; typed = ""; return t; } }
@@ -339,13 +341,19 @@ public static class Bar {
   static int keyAt; public static int SinceKey { get { int k = keyAt; if (k == 0) return int.MaxValue; int d = unchecked(Environment.TickCount - k); return d < 0 ? int.MaxValue : d; } }
   public static bool Draft { get { lock (gate) return state == "type" && you.Trim().Length > 0; } }
   public static void Quiet() { Start(); lock (gate) { want = false; cancel = false; clicked = typed = ""; left = -1; } }   // for the modes without the pop-up: forget an X from before
+  // The first letter under an answer starts a new question. The old question and answer stay in view until Enter; with every letter taken away again, it is as if nothing was typed.
   static void Key(string add, bool back, bool wordBack) { lock (gate) { keyAt = Environment.TickCount;
-    if (state == "done") { you = claude = hint = ""; scroll = 0; state = "type"; } if (state != "type") return;
-    if (wordBack) { string t = you.TrimEnd(); int i = t.LastIndexOf(' '); you = i < 0 ? "" : t.Substring(0, i + 1); } else if (back) { if (you.Length > 0) you = you.Substring(0, you.Length - 1); } else if (you.Length < 4000) you += add; } }
-  public static void You(string t, bool isGuess) { lock (gate) { you = t; guess = isGuess; claude = ""; scroll = 0; fromStart = false; } }
-  public static void Claude(string t) { lock (gate) claude = t; }
+    if (state == "done") {
+      if (want && claude.Trim().Length > 0) { if (back || wordBack || add.Length == 0) return; youBefore = you; claudeBefore = claude; } else scroll = 0;
+      you = claude = hint = ""; state = "type";
+    }
+    if (state != "type") return;
+    if (wordBack) { string t = you.TrimEnd(); int i = t.LastIndexOf(' '); you = i < 0 ? "" : t.Substring(0, i + 1); } else if (back) { if (you.Length > 0) you = you.Substring(0, you.Length - 1); } else if (you.Length < 4000) you += add;
+    if (you.Length == 0 && claudeBefore.Length > 0) { you = youBefore; claude = claudeBefore; youBefore = claudeBefore = ""; state = "done"; } } }
+  public static void You(string t, bool isGuess) { lock (gate) { you = t; guess = isGuess; claude = youBefore = claudeBefore = ""; scroll = 0; fromStart = false; } }
+  public static void Claude(string t) { lock (gate) { if (t == null) t = ""; if (claudeBefore.Length > 0 && t.Trim().Length > 0) claudeBefore = t; else { claude = t; youBefore = claudeBefore = ""; } } }
   public static void FromStart() { lock (gate) fromStart = true; }   // show a long answer from its first line
-  public static void State(string s) { lock (gate) { state = s; if (s != "listen" && s != "done") left = -1; } }
+  public static void State(string s) { lock (gate) { if (s == "done" && claudeBefore.Length > 0) s = "type"; state = s; if (s != "listen" && s != "done") left = -1; } }
   public static void Hint(string t) { lock (gate) hint = t; }
   public static void Left(float v) { lock (gate) left = v; }         // how much of the wait before closing is left, 0 to 1
   public static void Level(float v) { lock (gate) level = v; }
@@ -363,75 +371,148 @@ public static class Bar {
   [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
   [StructLayout(LayoutKind.Sequential, Pack = 1)] struct BLEND { public byte Op, Flags, Alpha, Format; }
 
-  static Font Pick(float px, FontStyle s) {
-    foreach (string n in new string[] { "Segoe UI Variable Text", "Segoe UI", "Inter" }) { Font f = new Font(n, px, s, GraphicsUnit.Pixel); if (f.Name == n) return f; f.Dispose(); }
-    return new Font(FontFamily.GenericSansSerif, px, s, GraphicsUnit.Pixel);
+  // The first of these fonts that this PC has. Strong: the half-bold one.
+  static Font Pick(float px, bool strong) {
+    foreach (string n in strong ? new string[] { "Segoe UI Variable Text Semibold", "Segoe UI Semibold" } : new string[] { "Segoe UI Variable Text", "Segoe UI", "Inter" }) try { Font f = new Font(n, px, FontStyle.Regular, GraphicsUnit.Pixel); if (f.Name == n) return f; f.Dispose(); } catch (ArgumentException) { }
+    if (strong) using (Font f = Pick(px, false)) return new Font(f, FontStyle.Bold);
+    return new Font(FontFamily.GenericSansSerif, px, FontStyle.Regular, GraphicsUnit.Pixel);
   }
-  static GraphicsPath Round(RectangleF r, float d) {
-    GraphicsPath p = new GraphicsPath(); p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90); p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90); p.CloseFigure(); return p;
-  }
-  static List<string> Wrap(Graphics g, string text, Font f, float width, StringFormat sf) {
-    List<string> lines = new List<string>();
-    foreach (string para in text.Replace("\r", "").Split('\n')) {
-      string line = "";
-      foreach (string word in para.Split(' ')) {
-        string w = word;
-        string next = line.Length == 0 ? w : line + " " + w;
-        if (line.Length > 0 && g.MeasureString(next, f, 100000, sf).Width > width) { lines.Add(line); line = w; } else line = next;
-        while (line.Length > 8 && g.MeasureString(line, f, 100000, sf).Width > width) { int cut = Math.Max(1, (int)(line.Length * width / g.MeasureString(line, f, 100000, sf).Width)); lines.Add(line.Substring(0, cut)); line = line.Substring(cut); }   // one very long word, such as a web address
-      }
-      if (line.Length > 0) lines.Add(line);
+  // What is the same from one frame to the next: the fonts, made once for each size, and the line breaks of the texts, found once for each text.
+  class Kit {
+    public float K; public Font Text, Strong, Small, Field; public readonly StringFormat Flow; readonly Bitmap one = new Bitmap(1, 1); readonly Graphics ruler;
+    readonly string[] was = new string[3]; readonly Font[] with = new Font[3]; readonly List<string>[] lines = new List<string>[3];
+    public Kit() { Flow = new StringFormat(StringFormat.GenericTypographic); Flow.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces | StringFormatFlags.NoWrap; ruler = Graphics.FromImage(one); ruler.TextRenderingHint = TextRenderingHint.AntiAlias; }
+    public void Size(float k) {
+      if (k == K) return; K = 0; foreach (Font f in new Font[] { Text, Strong, Small, Field }) if (f != null) f.Dispose();
+      Text = Pick(18 * k, false); Strong = Pick(18 * k, true); Small = Pick(14 * k, false); Field = Pick(17 * k, false); was[0] = was[1] = was[2] = null; K = k;
     }
-    return lines;
+    public float Width(string s, Font f) { return s.Length == 0 ? 0 : ruler.MeasureString(s, f, 100000, Flow).Width; }
+    // the lines of a text. slot: 0 your words, 1 the answer, 2 the reply field, which shows only the end of a long text
+    public List<string> Lines(int slot, string text, Font f, float width) {
+      if (was[slot] == null || was[slot] != text || with[slot] != f) { lines[slot] = slot == 2 ? End(text, f, width) : Wrap(text, f, width); was[slot] = text; with[slot] = f; }
+      return lines[slot];
+    }
+    int Fits(string s, Font f, float width) { // how many letters fit on one line, at least one
+      int n = Math.Max(1, Math.Min(s.Length, (int)(s.Length * width / Width(s, f))));
+      while (n < s.Length && Width(s.Substring(0, n + 1), f) <= width) n++; while (n > 1 && Width(s.Substring(0, n), f) > width) n--;
+      return n > 1 && n < s.Length && char.IsHighSurrogate(s[n - 1]) ? n - 1 : n;
+    }
+    List<string> Wrap(string text, Font f, float width) {
+      List<string> all = new List<string>();
+      foreach (string para in text.Replace("\r", "").Split('\n')) {
+        string line = "";
+        foreach (string word in para.Split(' ')) {
+          string next = line.Length == 0 ? word : line + " " + word;
+          if (line.Length > 0 && Width(next, f) > width) { all.Add(line); line = word; } else line = next;
+          while (line.Length > 8 && Width(line, f) > width) { int cut = Fits(line, f, width); all.Add(line.Substring(0, cut)); line = line.Substring(cut); }   // one very long word, such as a web address
+        }
+        if (line.Length > 0) all.Add(line);
+      }
+      return all;
+    }
+    List<string> End(string text, Font f, float width) {
+      string s = text.Length > 300 ? text.Substring(text.Length - 300) : text; float w = Width(s, f);
+      while (s.Length > 1 && w > width) { s = s.Substring(Math.Max(1, (int)(s.Length * (1 - width / w) / 2))); w = Width(s, f); }
+      if (s.Length > 0 && char.IsLowSurrogate(s[0])) s = s.Substring(1);
+      return new List<string>(new string[] { s });
+    }
   }
-  public class View { public string You = "", Claude = "", State = "listen", Hint = ""; public bool Guess, FromStart; public float Level, Scale = 1, Left = -1; public double Time; public int Scroll, Room = 9; public Rectangle Close, Open; public int More; }
-  // Draws the whole bar.
+  [ThreadStatic] static Kit kit;
+
+  static GraphicsPath Round(float x, float y, float w, float h, float d) {
+    d = Math.Min(d, Math.Min(w, h)); GraphicsPath p = new GraphicsPath(); p.AddArc(x, y, d, d, 180, 90); p.AddArc(x + w - d, y, d, d, 270, 90); p.AddArc(x + w - d, y + h - d, d, d, 0, 90); p.AddArc(x, y + h - d, d, d, 90, 90); p.CloseFigure(); return p;
+  }
+  static void Fill(Graphics g, Color c, float x, float y, float w, float h, float d) { if (w <= 0 || h <= 0 || d <= 0) return; using (GraphicsPath p = Round(x, y, w, h, d)) using (SolidBrush s = new SolidBrush(c)) g.FillPath(s, p); }
+  static Pen Line(Color c, float width) { Pen p = new Pen(c, Math.Max(1, width)); p.StartCap = p.EndCap = LineCap.Round; p.LineJoin = LineJoin.Round; return p; }
+  // one line of an icon, on a grid of 24 x 24 with its middle at cx, cy
+  static void Icon(Graphics g, Pen p, float cx, float cy, float k, params float[] xy) {
+    PointF[] q = new PointF[xy.Length / 2]; for (int i = 0; i < q.Length; i++) q[i] = new PointF(cx + (xy[2 * i] - 12) * k, cy + (xy[2 * i + 1] - 12) * k); g.DrawLines(p, q);
+  }
+  // One line of text. top is meant for Segoe UI; in another font the letters stand on the same height, and always on a whole pixel. On a very see-through bar they get a thin rim in the colour of the bar, stronger the more you see through it.
+  static void Write(Graphics g, Kit t, string s, Font f, float x, float top, Color ink) {
+    if (s.Length == 0) return; FontFamily a = f.FontFamily; float y = (float)Math.Round(top + 1.079f * f.Size) - f.Size * a.GetCellAscent(f.Style) / a.GetEmHeight(f.Style), d = Math.Max(1, t.K);
+    int rim = Math.Min(230, 110 + (int)((.6f - see) * 300)); if (see < .6f) using (SolidBrush b = new SolidBrush(Tone(rim, 0x132433, rim, 0xF8FBFD))) { g.DrawString(s, f, b, x - d, y, t.Flow); g.DrawString(s, f, b, x + d, y, t.Flow); g.DrawString(s, f, b, x, y - d, t.Flow); g.DrawString(s, f, b, x, y + d, t.Flow); }
+    using (SolidBrush b = new SolidBrush(ink)) g.DrawString(s, f, b, x, y, t.Flow);
+  }
+  // The blinking line where the next letter comes: 2 wide, 22 high, x is its left side
+  static void Caret(Graphics g, float x, float middle, float k) { using (SolidBrush s = new SolidBrush(Tone(0xFFD257, 0xB47B00))) g.FillRectangle(s, (float)Math.Round(x), (float)Math.Round(middle - 11 * k), Math.Max(1, (float)Math.Round(2 * k)), (float)Math.Round(22 * k)); }
+  static float Between(double x, float low, float high) { return Math.Max(low, Math.Min(high, (float)x)); }
+
+  // The lamp says whose turn it is: lit yellow means it hears you. Its parts sit on whole pixels, so the bars are equally sharp at any size. Gives back the height of its middle.
+  static float Lamp(Graphics g, View v) {
+    float k = v.Scale; string s = v.State; bool lit = s == "listen" || s == "missed", busy = s == "open" || s == "think", claude = s == "answer", ask = s == "ask";
+    int bar = Math.Max(2, (int)Math.Round(6 * k)), step = Math.Max(bar + 1, (int)Math.Round(11 * k)), all = 2 * step + bar, size = (int)Math.Round(44 * k); if ((size - all) % 2 != 0) size += size < 44 * k ? 1 : -1;
+    int x = (int)Math.Round(32 * k - size / 2f); float mid = x + size / 2f;
+    if (!lit) Fill(g, claude ? Tone(0xE6F0F7, 0x1F3B52) : ask ? Tone(0xFF8A8A, 0xC2263A) : Tone(0x2F4B62, 0xC7D6E2), x, x, size, size, 24 * k);
+    else using (GraphicsPath p = Round(x, x, size, size, 24 * k)) using (LinearGradientBrush b = new LinearGradientBrush(new RectangleF(x, x - 1, size, size + 2), Color.FromArgb(0xFF, 0xE0, 0x8A), Color.FromArgb(0xFF, 0xC9, 0x3C), LinearGradientMode.Vertical)) g.FillPath(b, p);
+    Color ink = lit ? Color.FromArgb(0x24, 0x1B, 0x05) : busy ? Tone(0xFFD257, 0x8A6000) : claude ? Tone(0x17324A, 0xFFFFFF) : ask ? Tone(0x3A0A0E, 0xFFFFFF) : Tone(0xA9C0D2, 0x4A6175);
+    if (ask) { using (Pen p = Line(ink, 5 * k)) g.DrawLine(p, mid, mid - 11 * k, mid, mid + 2 * k); Fill(g, ink, mid - 3 * k, mid + 7 * k, 6 * k, 6 * k, 6 * k); return mid; }
+    if (s == "place") {
+      using (Pen p = Line(ink, 2 * k)) { Icon(g, p, mid, mid, k, 12, 4, 12, 20); Icon(g, p, mid, mid, k, 4, 12, 20, 12); Icon(g, p, mid, mid, k, 9.5f, 6.5f, 12, 4, 14.5f, 6.5f); Icon(g, p, mid, mid, k, 9.5f, 17.5f, 12, 20, 14.5f, 17.5f); Icon(g, p, mid, mid, k, 6.5f, 9.5f, 4, 12, 6.5f, 14.5f); Icon(g, p, mid, mid, k, 17.5f, 9.5f, 20, 12, 17.5f, 14.5f); }
+      return mid;
+    }
+    for (int i = 0; i < 3; i++) { // they follow your voice while it listens and Claude's voice while it answers, ripple while Claude thinks, and stand still when it is off
+      double wave = Math.Sin(2.2 * v.Time - .9 * i), beat = .5 + .5 * Math.Sin(5.5 * v.Time - .9 * i);
+      float h = lit || claude ? (i == 1 ? Between(7 + wave + 22 * v.Level, 6, 30) : Between(16 + 2 * wave + 14 * v.Level, 10, 32)) * k : busy ? (float)(i == 1 ? 6 + 12 * beat : 10 + 14 * beat) * k : 2 * (float)Math.Round((i == 1 ? 4 : 11) * k) + size % 2;
+      h = Math.Max(bar, h); Fill(g, ink, x + (size - all) / 2 + i * step, mid - h / 2, bar, h, bar);
+    }
+    return mid;
+  }
+
+  // Reply: what is being typed under an answer. Held: it is being dragged. Keys: it has the keyboard. Hover: the mouse is on the X (1) or on the arrow (2).
+  public class View { public string You = "", Claude = "", State = "listen", Hint = "", Reply = ""; public bool Guess, FromStart, Held, Keys = true; public float Level, Scale = 1, Left = -1; public double Time; public int Scroll, Room = 9, Hover; public Rectangle Close, Open; public int More; }
+  // Draws the whole bar. The numbers are for 100% and get multiplied by k.
   public static Bitmap Draw(View v) {
-    float k = v.Scale, w = W * k, pad = 20 * k, leftPad = 62 * k, right = 92 * k, lh = 25 * k; string state = v.State;
-    StringFormat sf = new StringFormat(StringFormat.GenericTypographic); sf.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces | StringFormatFlags.NoWrap;
-    using (Font f = Pick(17 * k, FontStyle.Regular)) using (Font small = Pick(14 * k, FontStyle.Regular)) using (Bitmap one = new Bitmap(1, 1)) using (Graphics m = Graphics.FromImage(one)) {
-      m.TextRenderingHint = TextRenderingHint.AntiAlias;
-      string top = state == "note" ? v.Hint : state == "place" ? "Drag me where you want me, then press X" : state == "ask" ? "Claude needs your OK. Click here to see it" : v.You.Length > 0 ? v.You : state == "open" ? "Waking Claude up. Wait for the chime" : state == "missed" ? "Claude missed that. Please say it again" : state == "type" ? "Type your message, then press Enter" : "What can I help you with?";
-      List<string> a = Wrap(m, top, f, w - leftPad - right, sf), b = v.Claude.Length > 0 ? Wrap(m, v.Claude, f, w - leftPad - pad, sf) : new List<string>();
-      if (a.Count > 3) a = a.GetRange(a.Count - 3, 3);
-      int hidden = Math.Max(0, b.Count - v.Room), start = Math.Max(0, Math.Min(hidden, v.FromStart ? v.Scroll : hidden - v.Scroll)); v.More = hidden;
-      if (hidden > 0) b = b.GetRange(start, v.Room);
-      string low = state == "note" ? "" : state == "think" && b.Count == 0 ? "Thinking" : v.Hint.Length > 0 ? v.Hint : hidden > 0 && start < hidden ? "Scroll for more" : "";
-      float h = 60 * k + (a.Count - 1) * lh + (b.Count > 0 ? 14 * k + b.Count * lh : 0) + (low.Length > 0 ? lh : 0);
-      Bitmap bmp = new Bitmap((int)Math.Ceiling(w), (int)Math.Ceiling(h), PixelFormat.Format32bppPArgb);
-      using (Graphics g = Graphics.FromImage(bmp)) {
-        g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAlias; g.Clear(Color.Transparent);
-        using (GraphicsPath p = Round(new RectangleF(.5f * k, .5f * k, w - 1 * k, h - 1 * k), 28 * k)) using (SolidBrush back = new SolidBrush(Color.FromArgb((int)(255 * see), Tone(0x1E1224, 0xFDFAFE)))) using (Pen edge = new Pen(Tone(0x543E5E, 0xCDBBD5), k)) { g.FillPath(back, p); g.DrawPath(edge, p); }
-        // three sound bars: they follow your voice while it listens and Claude's voice while it answers, and ripple while Claude thinks
-        Color rose = Tone(0xFF8FA3, 0xC93A5E); bool still = Typing(state) || state == "note" || state == "over" || state == "place";
-        for (int i = 0; i < 3; i++) {
-          double beat = .5 + .5 * Math.Sin(v.Time * (state == "listen" ? 2.2 : 5.5) - i * .9); float loud = v.Level * (i == 1 ? 1.7f : 1f);
-          float full = i == 1 ? 12 * k : 26 * k, e = still ? .5f : state == "listen" ? .45f + .1f * (float)beat + .5f * loud : state == "answer" && v.Level > .02f ? .35f + .15f * (float)beat + .6f * loud : .35f + .6f * (float)beat, bh = Math.Max(6 * k, full * Math.Min(1.5f, e));
-          using (GraphicsPath p = Round(new RectangleF(22 * k + i * 8 * k, 30 * k - bh / 2, 5 * k, bh), 5 * k)) using (SolidBrush s = new SolidBrush(rose)) g.FillPath(s, p);
-        }
-        if (state == "type" && v.Time % 1.06 < .56) { string last = v.You.Length > 0 && a.Count > 0 ? a[a.Count - 1] : ""; float cx = leftPad + (last.Length > 0 ? m.MeasureString(last, f, 100000, sf).Width + 2 * k : -3 * k), cy0 = 30 * k + (a.Count - 1) * lh; using (Pen p = new Pen(rose, 1.8f * k)) g.DrawLine(p, cx, cy0 - 11 * k, cx, cy0 + 10 * k); }
-        float y = 30 * k - 11.5f * k; Color ink = state == "ask" || state == "note" ? Tone(0xFFFFFF, 0x2A1833) : v.You.Length == 0 ? Tone(0xC4B2CD, 0x6B5676) : v.Guess ? Tone(0xB2A0BC, 0x75607F) : Tone(0xFFFFFF, 0x2A1833);
-        using (SolidBrush s = new SolidBrush(ink)) foreach (string l in a) { g.DrawString(l, f, s, leftPad, y, sf); y += lh; }
-        if (b.Count > 0) {
-          y += 5 * k; using (Pen p = new Pen(Tone(0x46324F, 0xE0D2E6), k)) g.DrawLine(p, leftPad, y, w - pad, y); y += 9 * k;
-          using (SolidBrush s = new SolidBrush(Tone(0xEBE0F0, 0x3B2646))) foreach (string l in b) { g.DrawString(l, f, s, leftPad, y, sf); y += lh; }
-        }
-        if (low.Length > 0) using (SolidBrush s = new SolidBrush(Tone(0xB2A0BC, 0x75607F))) g.DrawString(low, low == "Thinking" ? f : small, s, leftPad, y + (low == "Thinking" ? 0 : 2 * k), sf);
-        // a thin line that runs out just before it closes
-        if (v.Left >= 0 && v.Left < 1) using (Pen p = new Pen(Color.FromArgb(170, rose), 2 * k)) { p.StartCap = p.EndCap = LineCap.Round; float len = (w - leftPad - pad) * v.Left; if (len > 1) g.DrawLine(p, leftPad, h - 6 * k, leftPad + len, h - 6 * k); }
-        // open the full window, and stop
-        float cy = 30 * k, r = 5.5f * k; using (Pen p = new Pen(Tone(0xCDBCD6, 0x5A4665), 1.8f * k)) {
-          p.StartCap = p.EndCap = LineCap.Round; float cx = w - 30 * k; g.DrawLine(p, cx - r, cy - r, cx + r, cy + r); g.DrawLine(p, cx + r, cy - r, cx - r, cy + r);
-          if (state != "place" && state != "note") { cx = w - 64 * k; r = 6 * k; g.DrawLine(p, cx - r, cy + r, cx + r, cy - r); g.DrawLines(p, new PointF[] { new PointF(cx, cy - r), new PointF(cx + r, cy - r), new PointF(cx + r, cy) }); }
-        }
+    if (kit == null) kit = new Kit(); Kit t = kit; float k = v.Scale; t.Size(k); string state = v.State; bool strong = state == "note" || state == "place" || state == "ask" || state == "missed";
+    string top = state == "note" ? v.Hint : state == "place" ? "Drag me where you want me, then press X" : state == "ask" ? "Claude needs your OK. Click here to see it" : state == "missed" ? "Claude missed that. Please say it again" : v.You.Length > 0 ? v.You : state == "open" ? "Waking Claude up. Wait for the chime" : state == "listen" ? "Go ahead, I'm listening" : state == "type" ? "Type your message" : "What can I help you with?";
+    List<string> a = t.Lines(0, top, strong ? t.Strong : t.Text, (W - 172) * k), b = t.Lines(1, v.Claude, t.Text, (W - 52) * k); int all = b.Count;
+    if (a.Count > 3) a = a.GetRange(a.Count - 3, 3); else if (a.Count == 0) a = new List<string>(new string[] { "" });
+    int hidden = Math.Max(0, all - v.Room), start = Math.Max(0, Math.Min(hidden, v.FromStart ? v.Scroll : hidden - v.Scroll)); v.More = hidden;
+    if (hidden > 0) b = b.GetRange(start, v.Room);
+    bool answer = all > 0, field = answer && Typing(state), blink = v.Keys && v.Time % 1.06 < .56;
+    string low = state == "note" ? "" : state == "think" && !answer ? "Thinking" : v.Hint.Length > 0 && !(field && v.Hint.StartsWith("Type here", StringComparison.Ordinal)) ? v.Hint : start < hidden ? "Scroll for more" : state == "type" && !field ? "Press Enter to send" : "";
+    float hh = (64 + 26 * (a.Count - 1)) * k, end = hh + (14 + 27 * b.Count) * k, h = answer ? end + ((low.Length > 0 ? 24 : 0) + (field ? 50 : 0) + 16) * k : hh + (low.Length > 0 ? 22 * k : 0);
+    int wide = (int)Math.Round(W * k), high = (int)Math.Round(h), head = (int)Math.Round(hh);
+    Color ink = Tone(0xFFFFFF, 0x10222F), calm = Tone(0xC6D6E2, 0x46596A), yellow = Tone(0xFFD257, 0xB47B00);
+    Bitmap bmp = new Bitmap(wide, high, PixelFormat.Format32bppPArgb);
+    using (Graphics g = Graphics.FromImage(bmp)) {
+      g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.Half; g.TextRenderingHint = TextRenderingHint.AntiAlias; g.Clear(Color.Transparent);
+      // the panel. Its edge is yellow while the keyboard is in it, and while it is moved
+      bool on = v.Held || state == "place" || state == "type" && v.Keys; float e = Math.Max(1, on ? 2 * k : k), d = (on ? 35 : 36) * k;
+      using (GraphicsPath p = Round(e / 2, e / 2, wide - e, high - e, d)) using (Pen edge = new Pen(on ? yellow : Tone(140, 0x6F8CA3, 200, 0x8FA6B8), e)) {
+        using (SolidBrush s = new SolidBrush(Color.FromArgb((int)(255 * see), Tone(0x132433, 0xF8FBFD)))) g.FillPath(s, p);
+        if (answer) using (GraphicsPath q = new GraphicsPath()) using (SolidBrush s = new SolidBrush(Tone(20, 0xFFFFFF, 14, 0x10222F))) { q.AddArc(e / 2, e / 2, d, d, 180, 90); q.AddArc(wide - e / 2 - d, e / 2, d, d, 270, 90); q.AddLine(wide - e / 2, head, e / 2, head); q.CloseFigure(); g.FillPath(s, q); }   // your words stand on a slightly lighter part
+        g.DrawPath(edge, p);
       }
-      v.Close = new Rectangle((int)(w - 47 * k), 0, (int)(47 * k), (int)(60 * k)); v.Open = state == "place" || state == "note" ? Rectangle.Empty : new Rectangle((int)(w - 81 * k), 0, (int)(34 * k), (int)(60 * k));
-      return bmp;
+      float mid = Lamp(g, v), y = 20 * k;
+      // your words, and the answer
+      Color said = strong || !answer && v.You.Length > 0 && !v.Guess ? ink : calm; foreach (string l in a) { Write(g, t, l, strong ? t.Strong : t.Text, 68 * k, y, said); y += 26 * k; }
+      if (state == "type" && !field && blink) Caret(g, v.You.Length > 0 ? 70 * k + t.Width(a[a.Count - 1], t.Text) : 65 * k, y - 14 * k, k);
+      y = hh + 14 * k; foreach (string l in b) { Write(g, t, l, t.Text, 22 * k, y, ink); y += 27 * k; }
+      if (low.Length > 0) Write(g, t, low, t.Small, (answer ? 22 : 68) * k, answer ? end + 4 * k : hh - 10 * k, Tone(0xB3C7D7, 0x4F6476));
+      if (hidden > 0) { float track = 27 * k * b.Count, thumb = Math.Max(24 * k, track * b.Count / all), bar = Math.Max(2, (float)Math.Round(4 * k)); Fill(g, Tone(95, 0xFFFFFF, 85, 0x10222F), wide - (float)Math.Round(12 * k), hh + 14 * k + (track - thumb) * start / hidden, bar, thumb, bar); }
+      if (field) { // the place to type the next question
+        float fy = high - (float)Math.Round(54 * k), fh = (float)Math.Round(42 * k), fx = (float)Math.Round(14 * k), fm = fy + fh / 2; Fill(g, Tone(70, 0x000000, 18, 0x10222F), fx, fy, wide - 2 * fx, fh, 24 * k);
+        string r = state == "type" ? t.Lines(2, v.Reply, t.Field, (W - 61) * k)[0] : ""; bool none = state != "type" || v.Reply.Length == 0;
+        Write(g, t, none ? "Type here to ask more" : r, t.Field, (none ? 30 : 28) * k, fm - 11.3f * k, none ? calm : ink);
+        if (blink) Caret(g, none ? 26 * k : 30 * k + t.Width(r, t.Field), fm, k);
+      }
+      // a thin line that runs out just before it closes
+      if (v.Left >= 0 && v.Left < 1 && !Typing(state) && state != "over" && state != "place") { float x = (answer ? 22 : 68) * k, len = (answer ? W - 44 : W - 92) * k * v.Left, thick = Math.Max(1, (float)Math.Round(3 * k)); if (len > 1) Fill(g, yellow, x - thick / 2, high - (float)Math.Floor(8.5f * k), len + thick, thick, thick); }
+      // open the full window, and stop
+      float cx = wide - (float)Math.Round(32 * k), ox = wide - (float)Math.Round(74 * k); bool arrow = state != "place" && state != "note";
+      if (v.Hover == 1 || v.Hover == 2 && arrow) Fill(g, Tone(34, 0xFFFFFF, 22, 0x10222F), (v.Hover == 1 ? cx : ox) - 18 * k, mid - 18 * k, 36 * k, 36 * k, 20 * k);
+      using (Pen p = Line(Tone(0xD5E2EC, 0x2F485C), 2 * k)) {
+        Icon(g, p, cx, mid, k, 7, 7, 17, 17); Icon(g, p, cx, mid, k, 17, 7, 7, 17);
+        if (arrow) { Icon(g, p, ox, mid, k, 7, 17, 17, 7); Icon(g, p, ox, mid, k, 9, 7, 17, 7, 17, 15); }
+      }
+      int between = (int)(wide - 53 * k), tall = (int)Math.Ceiling(64 * k); v.Close = Rectangle.FromLTRB(between, 0, wide, tall); v.Open = arrow ? Rectangle.FromLTRB((int)(wide - 95 * k), 0, between, tall) : Rectangle.Empty;
     }
+    return bmp;
   }
 
   class BarForm : Form {
-    float alpha; Rectangle close, open; System.Windows.Forms.Timer tick; int began = Environment.TickCount, placed, overSince; Rectangle area; int more;
+    float alpha; Rectangle close, open; bool held; System.Windows.Forms.Timer tick; int began = Environment.TickCount, placed, overSince; Rectangle area; int more;
     public BarForm() { FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; Location = new Point(-4000, -4000); Size = new Size(1, 1); Text = "Hey Claude bar"; tick = new System.Windows.Forms.Timer(); tick.Interval = 33; tick.Tick += delegate { Step(); }; tick.Start(); }
     protected override CreateParams CreateParams { get { CreateParams c = base.CreateParams; c.ExStyle |= 0x08080088; return c; } } // layered, no-activate, tool window, topmost
     protected override bool ShowWithoutActivation { get { return true; } }
@@ -443,12 +524,13 @@ public static class Bar {
     protected override void OnKeyDown(KeyEventArgs e) {
       if (e.KeyCode == Keys.Back) Key("", !e.Control, e.Control);
       else if (e.KeyCode == Keys.Escape) Gone();
-      else if (e.KeyCode == Keys.Enter) { lock (gate) if (state == "type" && you.Trim().Length > 0) { typed = you.Trim(); you = typed; state = "think"; } }
+      else if (e.KeyCode == Keys.Enter) { lock (gate) if (state == "type" && you.Trim().Length > 0) { typed = you.Trim(); you = typed; state = "think"; if (claudeBefore.Length > 0) { youBefore = claudeBefore = ""; scroll = 0; } } }
       else if (e.Control && e.KeyCode == Keys.V) { try { Key(Clipboard.GetText().Replace("\r", "").Replace("\n", " "), false, false); } catch { } }
       else return; e.Handled = true; e.SuppressKeyPress = true;
     }
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetWindowLong(IntPtr h, int i);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int n);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] static extern int SetWindowLong(IntPtr h, int i, int v);
     // closing happens right here, at once, whatever the rest of the app is busy with
@@ -470,21 +552,22 @@ public static class Bar {
     protected override void OnMouseWheel(MouseEventArgs e) { lock (gate) { int s = scroll + (e.Delta > 0 ? 2 : -2) * (fromStart ? -1 : 1); scroll = Math.Max(0, Math.Min(more, s)); } }
     Size last;
     void Step() {
-      View v = new View(); bool w; float l; bool hand, top; int sx, sy; float grow; lock (gate) { v.You = you; v.Claude = claude; v.State = state; v.Guess = guess; v.Hint = hint; v.Left = left; v.Scroll = scroll; v.FromStart = fromStart; w = want; l = state == "answer" ? Math.Min(1, Sound.Now * 2.2f) : level; hand = placedByHand; top = fromTop; sx = spotX; sy = spotY; grow = big; }
+      View v = new View(); bool w; float l; bool hand, top; int sx, sy; float grow; lock (gate) { bool reply = claudeBefore.Length > 0; v.You = reply ? youBefore : you; v.Claude = reply ? claudeBefore : claude; v.Reply = reply ? you : ""; v.State = state; v.Guess = guess; v.Hint = hint; v.Left = left; v.Scroll = scroll; v.FromStart = fromStart; w = want; l = state == "answer" ? Math.Min(1, Sound.Now * 2.2f) : level; hand = placedByHand; top = fromTop; sx = spotX; sy = spotY; grow = big; }
       // it stays while the mouse is on it, so an answer never disappears under your eyes; the X always closes it at once
-      bool over = Visible && alpha > 0 && new Rectangle(at, last).Contains(Cursor.Position); if (!over || w) overSince = 0; else if (overSince == 0) overSince = Environment.TickCount;
+      Point p = Cursor.Position; bool over = Visible && alpha > 0 && new Rectangle(at, last).Contains(p); if (!over || w) overSince = 0; else if (overSince == 0) overSince = Environment.TickCount;
       bool stay = !w && over && !Cancelled && Environment.TickCount - overSince < 120000 && (v.Claude.Length > 0 || v.State == "over"); if (stay) { v.State = "over"; v.Left = -1; v.Hint = "Move the mouse away to close"; }
       if (!w && !stay && alpha <= 0) { if (Visible) Visible = false; tick.Interval = 60; return; }
-      tick.Interval = 33; if (dragging) return;
+      tick.Interval = 33; if (dragging && held) return; held = v.Held = dragging;   // the edge lights up when you take hold of it; from then on the picture only moves
+      v.Keys = GetForegroundWindow() == Handle; if (over && !dragging) { p.Offset(-at.X, -at.Y); v.Hover = close.Contains(p) ? 1 : open.Contains(p) ? 2 : 0; }
       if (alpha <= 0 || hand) { area = Screen.FromPoint(hand ? new Point(sx, top ? sy + 1 : sy - 1) : Cursor.Position).WorkingArea; } if (alpha <= 0) { began = Environment.TickCount; }
       alpha = w || stay ? Math.Min(1, alpha + .34f) : Math.Max(0, alpha - .5f); shownLevel += (l - shownLevel) * .45f;
       float k = 1; try { k = Math.Max(1, GetDpiForWindow(Handle) / 96f); } catch { } k *= grow;
-      v.Scale = k; v.Level = shownLevel; v.Time = (Environment.TickCount - began) / 1000.0; v.Room = Math.Max(4, Math.Min(14, (int)((area.Height * .55f - 90 * k) / (25 * k))));
+      v.Scale = k; v.Level = shownLevel; v.Time = (Environment.TickCount - began) / 1000.0; v.Room = Math.Max(4, Math.Min(14, (int)((area.Height * .55f - 90 * k) / (27 * k))));
       if (!Visible) { int ex = GetWindowLong(Handle, -20); SetWindowLong(Handle, -20, Typing(v.State) ? ex & ~0x08000000 : ex | 0x08000000); Visible = true; if (!IsWindowVisible(Handle)) ShowWindow(Handle, 4); }   // a program started without a window gets its first window hidden too
       using (Bitmap b = Draw(v)) {
         close = v.Close; open = v.Open; more = v.More;
         int x = hand ? sx - b.Width / 2 : area.X + (area.Width - b.Width) / 2, yy = !hand ? area.Bottom - b.Height - (int)(28 * k) : top ? sy : sy - b.Height;
-        at = new Point(Math.Max(area.X, Math.Min(area.Right - b.Width, x)), Math.Max(area.Y, Math.Min(area.Bottom - b.Height, yy))); last = b.Size; Point zero = new Point(0, 0); Size size = b.Size;
+        if (!dragging) at = new Point(Math.Max(area.X, Math.Min(area.Right - b.Width, x)), Math.Max(area.Y, Math.Min(area.Bottom - b.Height, yy))); last = b.Size; Point zero = new Point(0, 0); Size size = b.Size;
         IntPtr screen = GetDC(IntPtr.Zero), mem = CreateCompatibleDC(screen), hb = b.GetHbitmap(Color.FromArgb(0)), old = SelectObject(mem, hb);
         BLEND bl = new BLEND(); bl.Alpha = (byte)(255 * alpha); bl.Format = 1;
         UpdateLayeredWindow(Handle, screen, ref at, ref size, mem, ref zero, 0, ref bl, 2);

@@ -24,7 +24,7 @@ let life = [], loaded = false; const LIFE = () => path.join(app.getPath('userDat
 const wrote = t => { life.push(new Date().toLocaleString() + '  ' + t); life = life.slice(-40); try { fs.writeFileSync(LIFE(), JSON.stringify(life)); } catch {} };
 process.on('uncaughtException', e => wrote('a fault, still running: ' + String(e && e.stack || e).slice(0, 300)));
 app.on('child-process-gone', (e, d) => wrote('a part of the program stopped: ' + d.type + ', ' + d.reason));
-const paintWindow = () => { nativeTheme.themeSource = { light: 'light', auto: 'system' }[kept.theme] || 'dark'; win?.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#170d1c' : '#f5eff8'); };
+const paintWindow = () => { nativeTheme.themeSource = { light: 'light', auto: 'system' }[kept.theme] || 'dark'; win?.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#152635' : '#e1ebf2'); };
 
 // ---- the window ----
 const send = (what, ...a) => { if (win && !win.isDestroyed()) win.webContents.send('hey-' + what, ...a); };
@@ -39,7 +39,7 @@ const spot = () => { // the last place, if a screen is still there
   return ok ? b : { width: b.width, height: b.height };
 };
 const open = hidden => {
-  win = new BrowserWindow({ ...spot(), minWidth: 340, minHeight: 480, show: false, title: 'Hey Claude', icon: path.join(__dirname, 'icon.ico'), backgroundColor: nativeTheme.shouldUseDarkColors ? '#170d1c' : '#f5eff8',
+  win = new BrowserWindow({ ...spot(), minWidth: 340, minHeight: 480, show: false, title: 'Hey Claude', icon: path.join(__dirname, 'icon.ico'), backgroundColor: nativeTheme.shouldUseDarkColors ? '#152635' : '#e1ebf2',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false } });
   win.setMenu(null); if (kept.max) win.maximize(); if (hidden) { away = true; win.hide(); } else win.once('ready-to-show', () => show('it started'));
   win.on('close', e => { const b = win.getNormalBounds(); kept.bounds = b; kept.max = win.isMaximized(); keep(); if (quitting) return; e.preventDefault(); tuck('the X or Alt+F4'); tellOnce(); });
