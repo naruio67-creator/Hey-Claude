@@ -16,7 +16,11 @@ Everything that changed in Hey Claude for Windows, newest first. Installed copie
 **Fixed**
 - **You can see whether you can type.** Click anywhere on the pop-up and the box lights up with a blinking cursor. Click away and it goes quiet, and what you wrote stays there.
 - Long sentences are written down properly now. Before, the app gave up on everything longer than nine seconds and fell back to a rough guess.
-- When Claude shows a message of its own over the chat, the app says so within two seconds. Before, it waited 14 seconds and then said that voice mode did not start.
+- When Claude shows a message of its own over the chat, the app says so within about two seconds, and a click on the pop-up takes you there. Before, it waited 14 seconds and then said that voice mode did not start.
+- **The X while Claude is still getting ready.** Pressed at the wrong moment, voice mode could come on right after it and stay on out of sight. Now it is always switched off.
+- If the app is ever ended by force in the middle of a talk, Claude's microphone goes off, Claude's window goes back to its place, and the app comes back by itself.
+- If Claude had to be started first and you press the X, its window no longer comes up by itself later.
+- **The meter:** its bar no longer takes the keyboard from the window you are in, its warnings no longer cover the numbers, a cut-off save no longer loses its settings, and it no longer moves files out of a folder called "Claude Projects" in your Documents.
 
 **Good to know**
 - The meter reads the numbers through Claude Code, Anthropic's own program, signed in to your account. If it is not on your PC yet, the Meter page helps you to set it up. This app never sees your password.
