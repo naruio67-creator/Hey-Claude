@@ -194,7 +194,7 @@ namespace ClaudeMeter
             RectangleF inside = RectangleF.Inflate(what.Plate, -3, -3);
             r = new RectangleF(inside.X * k, inside.Y * k, inside.Width * k, inside.Height * k);
             double t = Math.Max(0, time);
-            if (Theme.Now.Motion == Motion.Ribbon) Voice(time < 0 ? 0 : t);
+            if (Theme.Now.Clean) Voice(t);
             else if (time >= 0)
             {
                 using (var g = Graphics.FromImage(sheet.Face))
@@ -275,7 +275,7 @@ namespace ClaudeMeter
             float left = (float)Math.Round(cx - thick * 1.5f - gap);
             for (int i = 0; i < 3; i++)
             {
-                float tall = wide * (i == 1 ? 0.15f + loudly * 0.32f : 0.42f + loudly * 0.14f) / 2;
+                float tall = wide * (i == 1 ? 0.21f + loudly * 0.28f : 0.44f + loudly * 0.14f) / 2;
                 if (force <= 0) tall = (float)Math.Round(tall * 2) / 2;
                 sheet.Bar(left + thick / 2 + i * (thick + gap), cy - tall + thick / 2, cy + tall - thick / 2, thick / 2, Sheet.Pre(Theme.Now.Mark));
             }

@@ -529,7 +529,7 @@ namespace ClaudeMeter
         static void Bars(Graphics g, float cx, float cy, float u)
         {
             using (var pen = new Pen(Theme.Now.Mark, 0.30f * u) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                foreach (int i in new[] { -1, 0, 1 }) { float tall = (i == 0 ? 0.09f : 0.52f) * u; g.DrawLine(pen, cx + i * 0.55f * u, cy - tall, cx + i * 0.55f * u, cy + tall); }
+                foreach (int i in new[] { -1, 0, 1 }) { float tall = (i == 0 ? 0.15f : 0.54f) * u; g.DrawLine(pen, cx + i * 0.55f * u, cy - tall, cx + i * 0.55f * u, cy + tall); }
         }
 
         static void Fill(Graphics g, GraphicsPath p, Color light, Color dark, float cx, float cy, float u)

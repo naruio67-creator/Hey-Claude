@@ -416,7 +416,7 @@ namespace ClaudeMeter
     static class Iron
     {
         public static Color Metal { get { return Theme.Now.Metal; } }
-        public static Color Glass { get { return Painter.Blend(Color.Black, Theme.Now.Good, 0.07f); } }
+        public static Color Glass { get { return Theme.Now.Clean ? Theme.Now.Field : Painter.Blend(Color.Black, Theme.Now.Good, 0.07f); } }
         public static float Scale = 1;
 
         public static int Px(float n) { return (int)Math.Round(n * Scale); }
@@ -471,6 +471,7 @@ namespace ClaudeMeter
             Painter.Smooth(g);
             float w = ClientSize.Width / s, h = ClientSize.Height / s;
             g.ScaleTransform(s, s);
+            if (Theme.Now.Clean) { Painter.Window(g, w, h, title); return; }
             var top = new RectangleF(0, 0, w, 60);
             using (var head = new GraphicsPath())
             using (var fade = new LinearGradientBrush(RectangleF.Inflate(top, 1, 1), Theme.Now.PlateTop, Iron.Metal, 90f))
@@ -895,7 +896,8 @@ namespace ClaudeMeter
             for (int i = 0; i < sets.Count; i++)
             {
                 string set = sets[i];
-                IronButton tab = Put(new IronButton(set), 30 + i * 222, 72, 218, 34);
+                float wide = (662f + 6) / sets.Count;
+                IronButton tab = Put(new IronButton(set), 30 + i * wide, 72, wide - 6, 34);
                 tab.Click += delegate { Open(set); };
                 tabs.Add(tab);
             }

@@ -1021,7 +1021,7 @@ $byeWords = "^\W*" + $lead + "((" + (@(
 $anewWords = "^\W*" + $lead + "((can|could) (you|we) |let's |i want to )?(start|open|begin|make|create|starting|go to)?( up)?( |^)?(a |an |the )?(brand )?(new|another|fresh|different) (chat|conversation|one)(\W+((and|or) )?(start|open|begin) (a |an )?(new|another|fresh) (chat|conversation|one))*" + $tail
 $backWords = "^\W*" + $lead + "((can|could) (you|we) |let's |i want to )?(go|take me|bring me|get|switch|return|come)? ?(back )?(to )?(the |my |our )?(last|previous|earlier|old|other) (chat|conversation|one)" + $tail
 # "How much do I have left?": the app answers that itself while its meter is on, and Claude is not used for it. In the middle of a conversation the question can be about something else ("how much paint do I have left?"), so there only a sentence that names Claude's usage counts; as the first thing after "Hey Claude" the short forms count too.
-$leftText = ''; $asked = $false
+$leftText = ''; $asked = $false; $only = 0; $onlyIn = 'bar'      # only: until when it listens for just this question, while Claude is used up
 $uses = "((claude|plan|session|weekly|week's|daily|current|remaining|usage) )*"; $when = "( ((for|on|in|of|with|until) )?(today|the day|this week|the week|this session|the session|my session|right now|at the moment|my plan|the plan|my claude|claude|you|it resets|the reset))*"
 $have = "(do i (still )?have|have i( still)? got|do i got|i have|i got|i've got|is|is there|are|are there)( still)?"
 $leftSure = "^\W*" + $lead + "((can|could) you )?(" + (@(
@@ -1159,6 +1159,7 @@ function Follow-Voice {
 }
 # The app's own quick guess at your words. It shows them at once; whether you are still talking is decided by what Claude hears.
 function Guess-Words($text, $good) {
+  if ($script:only -and -not $script:talk) { if ($good -and (Asks-Left $text $true)) { $script:only = 0; [Hc]::NoWords(); Show-Left $script:onlyIn $text; Say 'ended' 'you asked how much is left' }; return }
   if ($good) { $t = $script:talk; if (-not $t -or $t.typed -or $t.busy) { return }; if (Asks-Left $text $t.first1) { [void](Do-Order $t $text); return }; if (-not $t.live) { [Bar]::You($text, $true) }; return }
   $t = $script:talk; if (-not $t -or $t.typed -or $t.busy -or $t.ask -or -not $text) { return }
   $n = Now; $words = @($text -split ' ').Count; if (-not $t.began) { $t.began = $n }; $t.grey = $words; $t.long = $text.Length -ge 6
@@ -1321,7 +1322,7 @@ function Obey($line) {
   $a = $line.Trim().Split(' ')
   switch ($a[0]) {
     'wake' { # wake <new|current> <skipfull|no> <bar|quiet|full> <type|talk> <pad>
-      $script:lastWake = $a; $script:lone = 0
+      $script:lastWake = $a; $script:lone = 0; $script:only = 0
       if ($script:talk) { $b4 = $script:talk.before; $own = $script:talk.h; End-Talk 'cut off' $true; if ($b4 -and $b4 -ne $own -and $b4 -ne [Bar]::Handle -and [Hc]::Shown($b4)) { [void][Hc]::Front($b4) } }
       if ($a[4] -eq 'type') { Begin-Typing $a[1] $a[3] ($a[2] -eq 'skipfull') }
       else { $pad = 700; if ($a.Count -gt 5) { $pad = [Math]::Max(200, [Math]::Min(2000, [int]$a[5])) }; Begin-Voice $a[1] $a[3] ($a[2] -eq 'skipfull') $pad }
@@ -1334,6 +1335,7 @@ function Obey($line) {
       elseif ($a.Count -gt 2 -and $own.ContainsKey($a[1])) { $w = [regex]::Unescape(($a[2..($a.Count - 1)] -join ' ')).ToLowerInvariant() -replace [string][char]0x2019, "'"; $w = @($w -split '[^\w'']+' | Where-Object { $_ } | ForEach-Object { [regex]::Escape($_) }) -join '\W+'; if ($w) { $own[$a[1]] += $w } }
     }
     'seen' { [Sound]::Seen = $a[1] -eq 'on' }
+    'only' { $script:onlyIn = $a[1]; $script:only = (Now) + 9000; [Hc]::NoWords() }
     'left' { $script:leftText = $(if ($line.Length -gt 6) { $line.Substring(5).Trim() -replace [string][char]31, "`n" } else { '' }) }      # what to answer to "how much do I have left?"; nothing while the meter is off
     'ears' { $script:ears = $a[1] -eq 'on' }
     'idle' { $script:typeWait = $(if ([float]$a[1] -le 0) { 0 } else { [Math]::Max(3000, [Math]::Min(600000, [int]([float]$a[1] * 1000))) }) }
@@ -1367,7 +1369,7 @@ foreach ($o in $left) {
 }
 $stage = $null; $cover = ''; Uncover-All
 while (-not [Hc]::Closed) {
-  $line = [Hc]::Next($(if ($talk) { if ($talk.typed -and -not $talk.sent) { 60 } else { 150 } } elseif ([Bar]::Showing) { 150 } else { 700 }))
+  $line = [Hc]::Next($(if ($talk) { if ($talk.typed -and -not $talk.sent) { 60 } else { 150 } } elseif ([Bar]::Showing -or $only) { 150 } else { 700 }))
   try {
     while ($line) { Obey $line; $line = [Hc]::Next(0) }
     $said = [Hc]::TakeWords(); if ($said) { Guess-Words $said ([Hc]::WordsGood) }
@@ -1378,6 +1380,7 @@ while (-not [Hc]::Closed) {
       if ($watch) { $n = Now; if ($n - $watch.until -gt 0 -or -not [Hc]::Alive($watch.h)) { $watch = $null } elseif ($n - $watch.next -gt 0) { $watch.next = $n + 2500
           try { if ((Is-Chat (Page-Url $watch.h)) -and (Read-Chat $watch.h).how -in 1, 2, 3) { [void](Remember $watch.h); $watch = $null } } catch { } } }
       if ($lone -and (Now) - $lone -gt 0) { $lone = 0; [Bar]::Hide() }
+      if ($only -and (Now) - $only -gt 0) { $only = 0; Say 'ended' 'nothing asked' }
     }
     if ($anew) { $how, $view = $anew; $anew = $null; $w = $lastWake; Begin-Voice $how $view $false $(if ($w.Count -gt 5) { [int]$w[5] } else { 700 }); if ($talk) { [Bar]::You('', $false); [Bar]::Hint($(if ($how -eq 'new') { 'New chat. Go ahead' } else { 'Back in your last chat. Go ahead' })) } }
     $m = [Bar]::TakeMove(); if ($m) { Say 'moved' $m }

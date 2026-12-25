@@ -46,7 +46,7 @@ const clock = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute:
 
 const say = (mode, text) => { root.classList.toggle('live', mode === 'live'); root.classList.toggle('bad', mode === 'bad'); $('stateText').textContent = text; };
 let heardTimer; const heard = () => { window.waves?.state('heard'); root.classList.add('heard'); clearTimeout(heardTimer); heardTimer = setTimeout(() => root.classList.remove('heard'), 1800); };
-const VERSION = '4.3', BUILT = '2026-12-24';
+const VERSION = '5.0', BUILT = '2026-12-25';
 let errors = []; try { errors = JSON.parse(localStorage.getItem(KEY + '-errors')) || []; } catch {}
 const error = (code, text) => { errors.push({ code, text, at: new Date().toLocaleString(), v: VERSION }); errors = errors.slice(-12); try { localStorage.setItem(KEY + '-errors', JSON.stringify(errors)); } catch {} paintErrors(); };
 const paintErrors = () => { const e = errors.at(-1); $('version').textContent = 'Version ' + VERSION + ' for Windows'; $('updatesNow').textContent = VERSION; $('lastError').textContent = e ? 'Last error: ' + e.code + ', ' + e.at : 'No errors so far'; $('clear').hidden = !e; };
@@ -58,7 +58,7 @@ const trouble = (text, label, act) => {
 };
 $('fixCopy').onclick = $('log').onclick = async e => {
   const b = e.currentTarget;
-  const t = 'Hey Claude app report\nVersion ' + VERSION + ' for Windows, on its own (' + BUILT + ')\n' + (navigator.userAgent.match(/Windows NT [\d.]+|Claude\/[\d.]+|Chrome\/\d+/g) || []).join(' ') + '\n' + JSON.stringify({ ...set, mic: set.mic ? 'chosen' : 'default', chat: set.chat ? 'remembered' : 'none', chatName: undefined, own: Object.values(set.own || {}).map(l => l.length).join('+'), spot: set.spot ? 'moved' : 'usual', print: set.print ? 'taught' : 'none' }) + '\nErrors:\n' + (errors.map(e => e.at + '  v' + e.v + '  ' + e.code + '  ' + e.text).join('\n') || 'none') + '\n\n' + (before.length ? 'Before it last stopped:\n' + before.join('\n') + '\nThis time:\n' : '') + diary.join('\n') + '\n\nWhy the window closed or hid:\n' + (await desk?.life?.().catch(() => []) || []).join('\n');
+  const t = 'Hey Claude app report\nVersion ' + VERSION + ' for Windows, on its own (' + BUILT + ')\n' + (navigator.userAgent.match(/Windows NT [\d.]+|Claude\/[\d.]+|Chrome\/\d+/g) || []).join(' ') + '\n' + JSON.stringify({ ...set, mic: set.mic ? 'chosen' : 'default', chat: set.chat ? 'remembered' : 'none', chatName: undefined, own: Object.values(set.own || {}).map(l => l.length).join('+'), spot: set.spot ? 'moved' : 'usual', print: set.print ? 'taught' : 'none' }) + '\n' + (window.meter?.report() || '') + '\nErrors:\n' + (errors.map(e => e.at + '  v' + e.v + '  ' + e.code + '  ' + e.text).join('\n') || 'none') + '\n\n' + (before.length ? 'Before it last stopped:\n' + before.join('\n') + '\nThis time:\n' : '') + diary.join('\n') + '\n\nWhy the window closed or hid:\n' + (await desk?.life?.().catch(() => []) || []).join('\n');
   try { await navigator.clipboard.writeText(t); b.textContent = 'Copied'; } catch { b.textContent = 'Could not copy, select it below'; $('reportText').hidden = false; $('reportText').value = t; $('reportText').select(); }
   setTimeout(() => { b.textContent = 'Copy report'; }, 4000);
 };
@@ -140,17 +140,18 @@ const answer = (tag, text, ready) => {
   if (tag === 'chat') { set.chat = text; set.chatName = ''; keep(); return; }
   if (tag === 'title') { set.chatName = text.slice(0, 200); keep(); return; }
   if (tag === 'talk') { addAnswer(text); return; }
-  if (tag === 'cl') { window.waves?.claude(Math.min(1, parseFloat(text) * 2.2 || 0)); return; }   // how loud Claude is right now, for the waves
+  if (tag === 'cl') { const v = Math.min(1, parseFloat(text) * 2.2 || 0); window.waves?.claude(v); if (talking === 'voice') window.meter?.wave(v, true); return; }   // how loud Claude is right now, for the waves
   if (tag === 'covered') { window.waves?.covered(/yes/.test(text)); return; }   // another window lies right over this one
   if (!/^(go|said|turn)$/.test(tag)) note(tag + (text ? ': ' + text : ''));
-  if (tag === 'ready') { sinceSignIn = parseInt(text, 10); ready.ok(); order('tray ' + (set.tray ? 'on' : 'off')).catch(() => {}); tell(look()); tell('hang ' + set.hang); tell('idle ' + set.idle); tellOwn(); tell('seen ' + (document.hidden ? 'off' : 'on')); if (ears) tell('ears on'); for (const u of new Set(recent.map(r => r.u))) if (u) tell('knows ' + u); tell('spot ' + (set.spot || 'none')); if (set.chat) tell('chat ' + set.chat + (/^[\x20-\x7e]+$/.test(set.chatName || '') ? ' ' + set.chatName : '')); return; }
+  if (tag === 'ready') { sinceSignIn = parseInt(text, 10); ready.ok(); order('tray ' + (set.tray ? 'on' : 'off')).catch(() => {}); tell(look()); tell('hang ' + set.hang); tell('idle ' + set.idle); tellOwn(); tellSeen(); window.meter?.ready(); if (ears) tell('ears on'); for (const u of new Set(recent.map(r => r.u))) if (u) tell('knows ' + u); tell('spot ' + (set.spot || 'none')); if (set.chat) tell('chat ' + set.chat + (/^[\x20-\x7e]+$/.test(set.chatName || '') ? ' ' + set.chatName : '')); return; }
   if (tag === 'moved') { set.spot = text; keep(); return; }
+  if (tag === 'left') { window.meter?.asked(text); return; }   // "how much do I have left?": answered here, Claude is not used for it
   if (tag === 'said' || tag === 'passed') { write(false); return; }
   if (tag === 'turn') { if (talking === 'voice') write(true); return; }
   if (tag === 'ask') { chime(); return; }
   if (tag === 'sent') return;
   if (tag === 'typing') { busyAt = 0; talking = 'typed'; trouble(''); settle(); return; }
-  if (tag === 'ended') { busyAt = 0; talking = ''; write(false); settle(); return; }
+  if (tag === 'ended') { window.meter?.calm(); busyAt = 0; talking = ''; write(false); settle(); return; }
   if (tag === 'limit') { outOf(text); return; }
   if (tag === 'startup') { startupReply?.(text); return; }
   const waits = !mode.type;   // talking: a soft low note now, the go-ahead chime when Claude can hear
@@ -183,6 +184,7 @@ const settle = () => { window.waves?.state(!live ? 'paused' : talking === 'voice
 const write = (on, first) => { early = false; earId++; clearTimeout(careful); if (on) { behind = !!first; rough = ''; } worker?.postMessage({ type: 'write', on, first }); };   // first: right behind "Hey Claude"
 const look = () => 'look ' + (set.solid / 100).toFixed(2) + ' ' + (set.size / 100).toFixed(2) + ' ' + (isLight() ? 'light' : 'dark');
 const tell = line => helper?.c.stdin.write(line + '\n').catch(() => {});
+const tellSeen = () => tell('seen ' + (document.hidden && !window.meter?.waving() ? 'off' : 'on'));   // whether anything shows how loud Claude is: the waves here, or the meter's
 
 // ---- out of Claude for now: stay quiet until the time Claude gives ----
 const resetAt = (text, now = new Date()) => { // "resets 8pm", "It resets Friday at 3:00 PM", "resets in 2 hr 5 min"; without a time, look again in a quarter of an hour
@@ -194,11 +196,17 @@ const resetAt = (text, now = new Date()) => { // "resets 8pm", "It resets Friday
 };
 const outUntil = () => set.out > Date.now() ? set.out : 0;
 const outTime = () => { const d = new Date(set.out), t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === new Date().toDateString() ? t : d.toLocaleDateString([], { weekday: 'long' }) + ' at ' + t; };
-let outTimer; const outOf = text => { set.out = resetAt(text).getTime(); keep(); busyAt = 0; tell('say You have used up Claude for now. I will stay quiet until ' + outTime().replace(/[^\x20-\x7e]/g, ' ') + '.'); settle(); watchOut(); };
+let outTimer; const outOf = text => { set.out = window.meter?.spent() || resetAt(text).getTime(); set.outBy = ''; keep(); window.meter?.refresh(); busyAt = 0; tell('say You have used up Claude for now. I will stay quiet until ' + outTime().replace(/[^\x20-\x7e]/g, ' ') + '.'); settle(); watchOut(); };
 const watchOut = () => { clearTimeout(outTimer); if (outUntil()) outTimer = setTimeout(() => { settle(); watchOut(); }, Math.min(6e8, set.out - Date.now() + 500)); };
 
+// The meter knows the exact minute at which Claude is there again. 0: there is something left.
+const usedUp = ms => {
+  if (ms ? Math.abs((set.out || 0) - ms) < 20000 : !set.out || set.outBy !== 'meter') return; set.out = ms; set.outBy = ms ? 'meter' : ''; keep(); note(ms ? 'the meter says Claude is used up until ' + outTime() : 'the meter says Claude is there again'); settle(); watchOut();
+};
+window.heyApp = { set, note, error, trouble, go, tell, keep, usedUp };
+
 const wake = async (byVoice, score, same, by) => {
-  if (byVoice && outUntil() && !talking) { note('heard the phrase, but Claude is used up until ' + outTime()); $('last').textContent = 'Heard you at ' + clock() + ', but Claude is used up until ' + outTime() + '.'; return; }
+  if (byVoice && outUntil() && !talking) { note('heard the phrase, but Claude is used up until ' + outTime()); $('last').textContent = 'Heard you at ' + clock() + ', but Claude is used up until ' + outTime() + '.'; if (window.meter?.on()) { woke = by || ''; write(true, true); early = true; openEars(); tell('only ' + set.show); } return; }   // one question still works then: how much is left
   if (talking && !byVoice) return tell('stop');
   const cut = talking === 'typed';   // "Hey Claude" while the typing pop-up is open: end that thought and open an empty one, in a new chat or the same one, as chosen
   if (lessons || checking || talking && !cut || busyAt && Date.now() - busyAt < 20000) return;
@@ -228,7 +236,7 @@ const launchEngine = () => new Promise((ok, no) => {
     else if (m.type === 'ready') { worker = w; w.postMessage({ type: 'ease', ease: set.ease }); w.postMessage({ type: 'seen', seen: !document.hidden }); tellOwner(); openOwn(); ok(); }
     else if (m.type === 'checked') asked?.(m);
     else if (m.type === 'error') { w.terminate(); note('listener: ' + m.text); no(new Error(m.text)); if (worker === w) { worker = null; if (live) { live = false; stopMic(); setTimeout(turnOn, 1500); } } }
-    else if (m.type === 'level') { lastSound = Date.now(); if (live && !document.hidden) { lean(Math.round(m.v * 12) / 12); window.waves?.level(m.v); } if (talking === 'voice' && mode.show === 'bar') tell('lv ' + m.v.toFixed(2)); }
+    else if (m.type === 'level') { lastSound = Date.now(); if (live && !document.hidden) { lean(Math.round(m.v * 12) / 12); window.waves?.level(m.v); } if (talking === 'voice') { if (mode.show === 'bar') tell('lv ' + m.v.toFixed(2)); window.meter?.wave(m.v); } }
     else if (m.type === 'words') { if ((talking === 'voice' || early) && m.text) { tell('words ' + m.text.replace(/[^\x20-\x7e]/g, '')); rough = m.text; clearTimeout(careful); careful = setTimeout(() => ears && w.postMessage({ type: 'sound', id: ++earId }), 450); } }
     else if (m.type === 'sound') { if (m.id === earId) ears?.postMessage({ sound: m.x, id: m.id }, [m.x.buffer]); }
     else if (m.type === 'alive') lastSound = Date.now();
@@ -456,7 +464,7 @@ $('move').onclick = () => order('place').catch(x => note(x.message));
 $('back').onclick = () => { set.spot = ''; keep(); order('spot none').then(() => order('place')).catch(x => note(x.message)); };
 $('ease').value = set.ease; fill($('ease')); $('ease').oninput = e => { set.ease = +e.target.value; keep(); fill(e.target); worker?.postMessage({ type: 'ease', ease: set.ease }); };
 $('mic').onchange = e => { set.mic = e.target.value; keep(); if (live) restartMic(); };
-document.addEventListener('visibilitychange', () => { worker?.postMessage({ type: 'seen', seen: !document.hidden }); tell('seen ' + (document.hidden ? 'off' : 'on')); });
+document.addEventListener('visibilitychange', () => { worker?.postMessage({ type: 'seen', seen: !document.hidden }); tellSeen(); });
 
 const boot = async () => {
   desk = await window.claude?.use?.('desktop');
