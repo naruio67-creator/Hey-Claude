@@ -658,7 +658,7 @@ function Fill-Box($handle, $text) { # puts the words in without needing the keyb
   try { if (-not $e.TryGetCurrentPattern($VP, [ref]$p) -or $p.Current.IsReadOnly) { return $false }; $p.SetValue($text); return $true } catch { return $false }
 }
 function Focus-Box($handle) { $e = Find-Box $handle; if ($e) { try { $e.SetFocus() } catch { } } }
-function Focus-Sure($handle) { $e = Find-Box $handle; if (-not $e) { return }; try { $e.SetFocus() } catch { }; for ($i = 0; $i -lt 10; $i++) { Start-Sleep -Milliseconds 25; try { if ($e.Current.HasKeyboardFocus) { return } } catch { } } }      # it takes a moment before the box really has the keyboard
+function Focus-Sure($handle) { $e = Find-Box $handle; if (-not $e) { return }; try { $e.SetFocus() } catch { }; Start-Sleep -Milliseconds 130 }      # Windows says at once that the box has the keyboard, but a key pressed in the first tenth of a second is lost
 function Squash($t) { ([string]$t) -replace '\s+', '' }
 
 # ---- the stage: Claude's window while the pop-up works. Out of sight meanwhile, and put back the way it was after ----
@@ -828,12 +828,12 @@ function Pass-On($h, $text) {
       $has = Squash (Box-Words $h); $n = $c.ElapsedMilliseconds
       if ($way) { # it only counts once it is in the chat
         $k = ''; try { $k = (Read-Chat $h).saidKey } catch { }; if ($k -and $k -ne $before) { if ($has -eq $want) { [void](Fill-Box $h '') }; return $way }
-        if ($has -ne $want) { if ($n - $sentAt -gt 2000) { break }; continue }; if ($n - $sentAt -lt 900) { continue }
+        if ($has -ne $want) { if ($n - $sentAt -gt 2000) { break }; continue }; if ($n - $sentAt -lt 500) { continue }
       }
       if ($has -ne $want) { continue }
       $go = $null; try { $go = Pick @(Buttons $h) @('^send( message)?$') $null } catch { }
       if ($go -and $go.On -and $way -ne 'the button') { Press $go; $way = 'the button'; $sentAt = $n }
-      elseif ($n -gt 220 -and $enter -lt 2) { # in voice mode Stop sits where the send button would be: then Enter sends it, for which Claude needs the keyboard for a moment
+      elseif ($n -gt 220 -and $enter -lt 4) { # in voice mode Stop sits where the send button would be: then Enter sends it, for which Claude needs the keyboard for a moment
         if ([Hc]::Front($h)) { Focus-Sure $h; if ([Hc]::PressKey($h, 0x0D)) { $enter++; $way = 'Enter'; $sentAt = $c.ElapsedMilliseconds } }; Hold-Back
       }
     }
