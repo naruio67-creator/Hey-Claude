@@ -171,7 +171,8 @@ const answer = (tag, text, ready) => {
   if (tag === 'ok' && !mode.type) { talking = 'voice'; if (early) early = false; else write(true); }   // already writing along since "Hey Claude"? Then it just goes on
   if (tag === 'already') $('last').textContent = 'You were already in a voice chat with Claude, so I left it alone.';
   if (tag === 'ok' || tag === 'already' || tag === 'opened') { trouble(''); settle(); return; }
-  settle(); if (mode.show === 'quiet' && /^(pressed|nobutton|nosend|nowindow|error)$/.test(tag)) chime(SORRY);
+  settle(); if (mode.show === 'quiet' && /^(asks|pressed|nobutton|nosend|nowindow|error)$/.test(tag)) chime(SORRY);
+  if (tag === 'asks') trouble('HC-19|Claude shows a message that needs you first. Open Claude, answer or close it, and say it again.');
   if (tag === 'pressed') trouble('HC-07|Claude opened and I pressed its voice button, but could not tell whether voice mode started. If it did not, press the sound wave in the message box once, then try again.');
   if (tag === 'nobutton') trouble('HC-06|Claude opened, but I could not find its voice button. Press the sound wave in the message box yourself for now, and send the report to whoever gave you this app.');
   if (tag === 'nosend') trouble(/words in box: True/.test(text) ? 'HC-09|Your words are in Claude\'s message box, but I could not send them. Open Claude and press Enter.' : 'HC-09|I could not get your words into Claude, so they were not sent.');

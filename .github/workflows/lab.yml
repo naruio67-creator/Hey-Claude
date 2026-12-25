@@ -1,7 +1,7 @@
 name: Glitch test
 on:
   push:
-    branches: [lab]
+    branches: [lab, 'lab-*']
 permissions:
   contents: read
 jobs:
