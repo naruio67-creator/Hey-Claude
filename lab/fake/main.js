@@ -4,6 +4,7 @@ const { app, BrowserWindow, Tray, nativeImage, session } = require('electron'); 
 const OUT = process.env.LAB_OUT || path.join(require('os').tmpdir(), 'lab'); const log = t => { try { fs.appendFileSync(path.join(OUT, 'stand-in.log'), Date.now() + ' ' + t + '\n'); } catch {} };
 process.on('uncaughtException', e => log('ERR ' + e.stack));
 app.commandLine.appendSwitch('force-renderer-accessibility'); app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND'); app.disableHardwareAcceleration();
+const KEEP = !!process.env.LAB_KEEP; if (KEEP) { app.commandLine.appendSwitch('disable-backgrounding-occluded-windows'); app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion'); }   // goes on drawing when another window covers it
 const link = argv => argv.map(String).find(a => a.startsWith('claude://'));
 if (!app.requestSingleInstanceLock()) app.quit(); else {
   let w, tray, quitting = false; const first = link(process.argv), js = c => w.webContents.executeJavaScript(c);
@@ -12,7 +13,7 @@ if (!app.requestSingleInstanceLock()) app.quit(); else {
   app.whenReady().then(async () => {
     app.setAccessibilitySupportEnabled(true);
     session.defaultSession.protocol.handle('https', r => { const f = new URL(r.url).pathname.endsWith('.js') ? 'page.bundle.js' : 'page.html'; return new Response(fs.readFileSync(path.join(__dirname, f)), { headers: { 'content-type': f.endsWith('js') ? 'text/javascript' : 'text/html' } }); });
-    w = new BrowserWindow({ x: 760, y: 40, width: 1100, height: 720, show: false, title: 'Claude', backgroundColor: '#1f1f1e', webPreferences: { backgroundThrottling: true, spellcheck: false } }); w.setMenu(null);
+    w = new BrowserWindow({ x: 760, y: 40, width: 1100, height: 720, show: false, title: 'Claude', backgroundColor: '#1f1f1e', webPreferences: { backgroundThrottling: !KEEP, spellcheck: false } }); w.setMenu(null);
     w.on('close', e => { if (!quitting) { e.preventDefault(); w.hide(); log('hidden to tray'); } });
     for (const ev of ['focus', 'blur', 'minimize', 'restore', 'show', 'hide']) w.on(ev, () => log('window ' + ev));
     w.webContents.on('page-title-updated', e => e.preventDefault()); await w.loadURL('https://claude.ai/new'); w.setTitle('Claude'); w.show();

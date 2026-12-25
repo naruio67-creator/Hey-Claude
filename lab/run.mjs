@@ -57,6 +57,11 @@ const wake = async () => { const t = Date.now(); await js('__lab.wake(true, .99,
 const post = async (p, body) => { const r = await fetch('http://127.0.0.1:8797' + p, { method: 'POST', body, signal: AbortSignal.timeout(60000) }).catch(e => { throw new Cannot('the stand-in does not answer: ' + e.message); }); return r.text(); };
 const fake = async code => { const r = JSON.parse(await post('/js', code) || 'null'); if (r && r.error) throw new Cannot('in the stand-in: ' + r.error); return r; }, fakeWin = what => post('/win?do=' + what, ''), info = async () => JSON.parse(await post('/info', ''));
 const landed = async text => (await until('', () => fake(`(landed.filter(x => x.text === ${JSON.stringify(text)}).at(-1) || {}).chat`), 6000)) || null;
+let standin; const CLAUDE = path.resolve('out/stand-in/claude.exe'), startFake = async env => {
+  if (standin) { await post('/quit', '').catch(() => {}); await wait(1500); }
+  standin = spawn(CLAUDE, [], { stdio: 'ignore', env: { ...process.env, LAB_OUT: OUT, ...env } }); if (!await until('', () => fetch('http://127.0.0.1:8797/info').then(r => r.ok, () => false), 40000, 250)) throw new Cannot('the stand-in did not start'); last = null; };
+// what happened inside the stand-in: its window coming to the front, and which of its buttons were pressed
+const inside = async (from, to) => { const own = fs.readFileSync(path.join(OUT, 'stand-in.log'), 'utf8').split('\n').filter(l => /window (focus|blur)|link /.test(l)), page = (await fake('log')).filter(l => / (pressed|page|voice|sent)\b/.test(l)); return own.concat(page).map(l => [+l.slice(0, 13), l.slice(14)]).filter(x => x[0] >= from && x[0] <= to).sort((a, b) => a[0] - b[0]); };
 let away = 0; const elsewhere = async () => { const id = String(22222222 + away++) + '-aaaa-4bbb-8ccc-0123456789ab'; await fake(`go('/chat/${id}')`); await wait(250); return id; };
 const short = id => id ? String(id).slice(0, 8) : 'nowhere';
 
@@ -133,10 +138,14 @@ const g2 = (a, b) => async () => {
 const chain = ['bar+talk', 'bar+talk', 'quiet+talk', 'quiet+talk', 'full+talk', 'full+talk', 'full+type', 'full+type', 'bar+type', 'bar+type', 'bar+talk'];
 for (let i = 1; i < chain.length; i++) check(chain[i] === chain[i - 1] ? `g2 ${chain[i]} twice, same chat` : `g2 ${chain[i - 1]}, then ${chain[i]}, same chat`, 3, g2(chain[i - 1], chain[i]));
 for (const how of ['quiet+talk', 'full+talk']) check(`x1 after the X of the bar, ${how} still starts`, 1, async () => { await scene({ claude: 'view' }); await converse('bar+type'); await wait(500); const r = await converse(how); return { ok: true, saw: 'it started and landed in chat ' + short(r.chat) }; });
-for (const how of ['bar+talk', 'bar+type']) check(`x2 a window over the whole screen in front, ${how} works`, 3, async () => { // Chromium stops drawing a page that is fully covered, and then its buttons do not change for the helper either
-  const [show, typed, go] = HOW[how]; await choose(show, typed, true); await scene({ claude: 'min', normalAt: [-8, -8, screen.w + 16, screen.h - 24] }); const c = await go(), took = (await events(c.t)).find(e => /^(ok|sent)/.test(e.x)); await clickNormal(); const slow = took && took.t - c.t > (typed ? 5000 : 7000);
-  return { ok: !slow, zero: c.t, from: c.t - 300, saw: `it ${typed ? 'sent the message' : 'could hear'} ${secs(took.t - c.t)} after the wake` };
-});
+const cover = (how, keep) => async () => { // Chromium stops drawing a page that is fully covered, and then its buttons do not change for the helper either
+  if (keep) await startFake({ LAB_KEEP: '1' }); let seen = ''; try {
+    const [show, typed, go] = HOW[how]; await choose(show, typed, true); await scene({ claude: 'min', normalAt: [-8, -8, screen.w + 16, screen.h - 24] }); const t = Date.now(); setTimeout(() => info().then(i => { seen = `4 s after the wake the page is "${i.vis}", voice "${i.voice}"`; }, () => {}), 4000);
+    let c, bad = ''; try { c = await go(); } catch (e) { if (e instanceof Cannot) throw e; bad = e.message; } await clickNormal(); const read = (await js("JSON.parse(localStorage['hey-claude-recent'] || '[]')[0]")) || {}, took = (await events(t)).find(e => /^(ok|sent)/.test(e.x)), got = !!c && read.q === c.text && !!read.a;
+    return { ok: got, zero: t, from: t - 200, note: seen, saw: bad || `it ${typed ? 'sent the message' : 'could hear'} ${secs(took.t - t)} after the wake; the answer was ${got ? 'read: "' + read.a.slice(0, 40) + '"' : 'NOT read'}` };
+  } finally { if (keep) await startFake({}); }
+};
+for (const how of ['bar+talk', 'bar+type']) { check(`x2 a window over the whole screen in front, ${how} works`, 3, cover(how, false)); check(`x3 the same with a stand-in that draws while covered, ${how}`, 0, cover(how, true)); }   // x3 only by name: it tells whether the covering is the reason
 for (const n of [1, 2, 3]) check(`g2 bar+type, first message, X after ${n} s, same chat`, 4, async () => {
   await scene({ claude: 'view' }); await likeNew(); await choose('bar', true, false); await fake("opt.think = 2600; opt.reply = 'A longer answer that takes its time, '.repeat(6); 1"); const a = await typeStart(), text = words('the first message'), sent = await typeSend(text); const seen = (await heard(/^sent/, sent - 50, 5000)).t;
   await wait(seen + n * 1000 - Date.now()); const x = await barX(), e = await heard(/^ended/, x - 150, 9000); if (!e) throw new Error('the X did not end it'); const one = await landed(text); await clickNormal(); await answered(text); await fake("opt.think = 0; opt.reply = ''; 1"); const el = await elsewhere(), two = await converse('bar+type');
@@ -171,7 +180,8 @@ for (const how of ['bar+talk', 'bar+type']) check(`g3 Claude in view, ${how}, it
   const L = samples(c.t - 100, c.end + 3000), Z = c.t, moved = spells(L, s => !s.claude || box(s.claude) !== box(s0.claude), Z), thin = spells(L, s => s.claude && (s.claude.alpha !== 255 || s.claude.cloak), Z), turned = spells(L, s => pair(s) !== pair(s0), Z);
   const typing = t => typed && (t < c.sent + 800 || t > c.x - 200 && t < c.x + 800), away = spells(L, s => s.front !== 'normal' && s.front !== 'none' && !(s.front === 'bar' && typing(s.t)), Z), end = L.at(-1), at = await fake('location.pathname');
   const bad = [[moved, 'its window was moved or hidden'], [thin, 'its window was see-through (alpha ' + (thin[0]?.first.claude.alpha) + ')'], [turned, 'the order of the windows changed to ' + (turned[0] ? pair(turned[0].first) || 'nothing' : '')], [away, 'the normal window lost the keyboard']].filter(x => x[0].length);
-  return { ok: !bad.length && end.front === 'normal', saw: (bad.length ? bad.map(([L, t]) => t + ' ' + tellSpells(L)).join('; ') : 'place, alpha, order and keyboard stayed as they were') + '; at the end the front is ' + end.front + (at === page ? '' : ', and Claude shows another page than before') };
+  const steps = (await inside(c.t - 100, c.end + 3000)).map(([t, x]) => ((t - Z) / 1000).toFixed(2) + ' s ' + x).join('; ');
+  return { ok: !bad.length && end.front === 'normal', from: Z - 200, zero: Z, note: 'inside the stand-in: ' + steps, saw: (bad.length ? bad.map(([L, t]) => t + ' ' + tellSpells(L)).join('; ') : 'place, alpha, order and keyboard stayed as they were') + '; at the end the front is ' + end.front + (at === page ? '' : ', and Claude shows another page than before') };
 });
 
 // G4: the switch in Settings, pressed with the mouse
@@ -192,12 +202,12 @@ const mine = asked.length && asked[0] !== 'all' ? checks.filter(c => asked.some(
 if (process.env.LAB_LIST) { console.log(mine.length); process.exit(0); }
 if (!mine.length) { console.log('nothing to do for this part'); process.exit(0); }
 fs.rmSync(OUT, { recursive: true, force: true }); fs.mkdirSync(SHOTS, { recursive: true }); const results = []; const t00 = Date.now(); const T = () => ((Date.now() - t00) / 1000).toFixed(0).padStart(4) + ' s  ';
-const say = t => print(T() + t); let app, standin, normal, fatal = '';
+const say = t => print(T() + t); let app, normal, fatal = '';
 try {
   { const n = 16000 * 20, b = Buffer.alloc(44 + n * 2); b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(16000, 24); b.writeUInt32LE(32000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40); for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.random() * 12 - 6), 44 + i * 2); fs.writeFileSync(path.join(OUT, 'quiet.wav'), b); }   // a quiet room for the microphone
   normal = spawn(TOOL, ['normal', 'Normal window', ...LAY.normal.map(String)], { stdio: 'ignore' }); startEyes(); say('screen ' + await tool('screen 1920 1080')); say(await tool('tidy'));
-  const claude = path.resolve('out/stand-in/claude.exe'); for (const [k, v] of [['', 'URL:claude'], ['shell\\open\\command', `"${claude}" "%1"`]]) execFileSync('reg', ['add', 'HKCU\\Software\\Classes\\claude' + (k && '\\' + k), '/ve', '/d', v, '/f'], { stdio: 'ignore' }); execFileSync('reg', ['add', 'HKCU\\Software\\Classes\\claude', '/v', 'URL Protocol', '/d', '', '/f'], { stdio: 'ignore' });
-  standin = spawn(claude, [], { stdio: 'ignore', env: { ...process.env, LAB_OUT: OUT } }); if (!await until('', () => fetch('http://127.0.0.1:8797/info').then(r => r.ok, () => false), 40000, 250)) throw new Cannot('the stand-in did not start'); say('the stand-in is up: ' + JSON.stringify(await info()));
+  for (const [k, v] of [['', 'URL:claude'], ['shell\\open\\command', `"${CLAUDE}" "%1"`]]) execFileSync('reg', ['add', 'HKCU\\Software\\Classes\\claude' + (k && '\\' + k), '/ve', '/d', v, '/f'], { stdio: 'ignore' }); execFileSync('reg', ['add', 'HKCU\\Software\\Classes\\claude', '/v', 'URL Protocol', '/d', '', '/f'], { stdio: 'ignore' });
+  await startFake({}); say('the stand-in is up: ' + JSON.stringify(await info()));
   const home = path.join(process.env.APPDATA, 'Hey Claude'); fs.mkdirSync(home, { recursive: true }); fs.writeFileSync(path.join(home, 'window.json'), JSON.stringify({ auto: false, told: true, bounds: { x: LAY.app[0], y: LAY.app[1], width: LAY.app[2], height: LAY.app[3] } }));   // no updates in the middle of a test
   const exe = path.resolve('out/app/Hey Claude.exe'); app = spawn(exe, ['--remote-debugging-port=' + PORT, '--use-fake-device-for-media-stream', '--use-file-for-fake-audio-capture=' + path.join(OUT, 'quiet.wav')], { stdio: 'ignore' }); let died = null; app.on('exit', c => { died = c; });
   await connect(); await hook(); const version = await js("document.getElementById('version').textContent"); say('the app is up: ' + version); fs.writeFileSync(path.join(OUT, 'version.txt'), version);

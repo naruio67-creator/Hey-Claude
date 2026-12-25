@@ -2,7 +2,7 @@
 import { EditorState, Plugin } from 'prosemirror-state'; import { EditorView, Decoration, DecorationSet } from 'prosemirror-view'; import { schema } from 'prosemirror-schema-basic'; import { keymap } from 'prosemirror-keymap'; import { baseKeymap } from 'prosemirror-commands';
 const $ = id => document.getElementById(id), W = window; const q = new URLSearchParams(location.search);
 const opt = W.opt = Object.assign({ connect: 900, stopTwice: false, stopName: 'Stop', full: '', ro: false }, JSON.parse(localStorage.opt || '{}'));
-W.log = []; W.landed = []; const log = t => { W.log.push(Math.round(performance.now()) + ' ' + t); W.api?.log(t); };
+W.log = []; W.landed = []; const log = t => { W.log.push(Date.now() + ' ' + t); W.api?.log(t); };
 let chats = {}; const st = W.st = { voice: '', mic: true, speaking: false, streaming: false, chat: null, drafts: {} };
 const placeholder = () => st.voice === 'on' ? 'Listening... or type a message (Enter to send)' : st.voice === 'wait' ? 'Connecting...' : 'How can I help you today?';
 const ph = new Plugin({ props: { decorations(s) { const d = s.doc; if (d.childCount === 1 && d.firstChild.isTextblock && d.firstChild.content.size === 0) return DecorationSet.create(d, [Decoration.node(0, d.firstChild.nodeSize, { class: 'is-empty', 'data-placeholder': placeholder() })]); } } });
