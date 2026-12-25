@@ -1,7 +1,7 @@
 name: Try the setup file
 on:
   push:
-    branches: [lab-3]
+    branches: [lab-3-off]
 permissions:
   contents: read
 jobs:

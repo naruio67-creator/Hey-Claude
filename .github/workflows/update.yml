@@ -1,0 +1,25 @@
+name: Try the update
+on:
+  push:
+    branches: [lab-3]
+permissions:
+  contents: read
+jobs:
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install the version from the release page
+        run: |
+          curl.exe -sSL --retry 3 -o setup.exe https://github.com/naruio67-creator/Hey-Claude/releases/download/v4.3.0/Hey.Claude.Setup.exe
+          Get-Item setup.exe | Select-Object Length | Format-List; $p = Start-Process .\setup.exe '/S' -PassThru -Wait; if ($p.ExitCode) { throw "setup ended with $($p.ExitCode)" }
+      - name: It finds and fetches the new one
+        run: node build/old.mjs (Get-Content want.txt -Raw).Trim(); if ($LASTEXITCODE) { throw 'the update did not come' }
+      - name: The new one starts, with every part
+        run: node build/try.mjs; if ($LASTEXITCODE) { throw 'the updated app did not pass' }
+      - name: Which one is it
+        run: Get-ChildItem "$env:APPDATA\Hey Claude*" -Recurse -Filter package.json -Depth 4 -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName + ' ' + (Get-Content $_ -Raw | ConvertFrom-Json).version }
