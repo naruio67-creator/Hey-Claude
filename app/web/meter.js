@@ -21,7 +21,7 @@ const why = () => ({ Loading: 'Reading the numbers', NotInstalled: 'It reads the
 const paint = () => {
   const list = fresh(), ok = on && list.length > 0, setUp = on && /^(NotInstalled|SignedOut)$/.test(use?.state);
   $('meterNow').textContent = !on ? 'Off' : firsts()[0] ? shown(firsts()[0]) + '% ' + word() : ''; $('mOn').checked = on || moving; $('mOn').disabled = moving || !there; $('mRest').hidden = !on;
-  $('mNote').textContent = !there ? 'The meter part is missing. A virus scanner may have taken it' : moving ? 'Moving your Claude Meter in here' : on ? ok ? aged() : why() : old !== 'none' ? 'Takes over from your Claude Meter with all its settings, and removes the old app' : 'Needs Claude Code, signed in to your account';
+  $('mNote').textContent = !there ? 'The meter part is missing. A virus scanner may have taken it' : moving ? 'Moving your Claude Meter in here' : on ? ok ? aged() : why() : had() ? 'Takes over from your Claude Meter with all its settings, and removes the old app' : 'Needs Claude Code, signed in to your account';
   $('mSetup').hidden = !setUp; $('mRest').classList.toggle('bare', setUp); $('mBars').hidden = !ok; const box = $('mBars'); box.textContent = '';
   for (const l of ok ? list : []) {
     const d = document.createElement('div'), t = document.createElement('p'), v = document.createElement('span'), b = document.createElement('i'), s = document.createElement('small'), n = left(l); d.className = 'limit' + (n <= 10 ? ' low' : ''); b.style.setProperty('--left', shown(l) + '%');
@@ -29,8 +29,9 @@ const paint = () => {
   }
   $('mTheme').textContent = look.theme || ''; for (const r of document.getElementsByName('where')) r.checked = r.value === look.show; $('mUsed').checked = !!look.used; $('mSay').checked = set.sayLow !== false;
   const h = $('left'), f = firsts(); h.hidden = !on || !f.length; h.textContent = f.map(l => name(l) + ' ' + shown(l) + '%').join('  \u00b7  ') + ' ' + word();
-  $('moveIn').hidden = on || !moving && (old === 'none' || later); hc.tell('left ' + (ok && firsts().length ? lines().concat(aged() || []).join('\x1f').replace(/[^\x1f\x20-\x7e]/g, ' ') : ''));   // the helper answers with this, without a round trip
+  $('moveIn').hidden = !moving && (!had() || later); hc.tell('left ' + (ok && firsts().length ? lines().concat(aged() || []).join('\x1f').replace(/[^\x1f\x20-\x7e]/g, ' ') : ''));   // the helper answers with this, without a round trip
 };
+const had = () => /^(installed|running)$/.test(old);   // the separate Claude Meter is still on this PC
 let later = false, turn = 0;   // turn: the moment at which the next limit starts over
 
 // ---- quiet until the exact minute ----
@@ -42,15 +43,17 @@ const spent = () => { // Claude is used up when the session or the week is, and 
 const got = (tag, text) => {
   let m = {}; try { m = JSON.parse(text); } catch { }
   if (tag === 'usage') { const was = use?.state; use = m; if (m.state !== was) hc.note('meter: ' + m.state + (m.detail && m.state !== 'Ready' ? ', ' + m.detail : '')); hc.usedUp(spent()); paint(); clearTimeout(turn); const next = Math.min(...fresh().map(l => l.resets || Infinity)); if (next < Date.now() + 864e5) turn = setTimeout(() => { paint(); window.meter.refresh(); }, next - Date.now() + 1500); }
-  else if (tag === 'look') { look = m; paint(); hc.tell('seen ' + (document.hidden && !window.meter.waving() ? 'off' : 'on')); }
+  else if (tag === 'look') { look = m; paint(); if (!told) { told = true; tellQuiet(); } hc.tell('seen ' + (document.hidden && !window.meter.waving() ? 'off' : 'on')); }
   else if (tag === 'low') { hc.note('meter warned: ' + (m.lines || []).join(' ')); if (set.sayLow !== false && !(m.full && set.quiet)) { hold = 'Claude is running low. ' + firsts().filter(l => (m.lines || []).some(t => t.startsWith(l.kind === 'session' ? 'Session' : 'Weekly'))).map(l => left(l) + ' percent of this ' + (l.kind === 'session' ? 'session' : 'week') + ' is left.' + (l.resets ? ' It starts over ' + when(l.resets) + '.' : '')).join(' '); if (!hc.talking()) speakHeld(); } }   // not into a talk: then it waits until that is over
   else if (tag === 'open') hc.go('meter');
   else if (tag === 'spoke') { if (text !== 'yes' && asked === 'quiet') hc.tell('say ' + lines().join('. ').replace(/[^\x20-\x7e]/g, ' ')); }
-  else if (tag === 'note' || tag === 'gone') { hc.note(text); if (tag === 'gone') hc.error('HC-20', 'The meter stopped several times, so I left it off for now'); }
+  else if (tag === 'note' || tag === 'gone') { told = false; hc.note(text); if (tag === 'gone') hc.error('HC-20', 'The meter stopped several times, so I left it off for now'); }
 };
+let told = false; const tellQuiet = () => hey.call('meter-tell', 'quiet ' + (set.quiet ? 'on' : 'off'));   // whether warnings wait while a program fills the screen
 let hold = ''; const speakHeld = () => { if (hold) hey.call('meter-tell', 'say ' + hold); hold = ''; };
 let asked = '', at = 0, mine = 0, its = 0;
 window.meter = {
+  quiet: tellQuiet,
   on: () => on, ready: paint, spent, waving: () => on && look.show !== 'none' && look.animate !== false && /^Hey Claude/.test(look.theme), report: () => 'Meter: ' + (!there ? 'not here' : !on ? 'off' + (old !== 'none' ? ', old one ' + old : '') : (use?.state || 'no numbers yet') + ', ' + fresh().map(l => name(l) + ' ' + Math.round(l.used) + '% used').join(', ') + ', shown as ' + look.show + ', theme ' + look.theme),
   asked: view => { asked = view; if (view !== 'type') hey.call('meter-tell', 'say ' + (spoken() || why())); },
   refresh: () => { if (on) hey.call('meter-tell', 'refresh'); },
@@ -62,10 +65,10 @@ window.meter = {
 // ---- switches and rows ----
 const moveIn = async () => {
   moving = true; paint(); $('moveText').textContent = 'Moving it in. This takes a few seconds.'; $('moveDo').disabled = $('moveLater').disabled = true; const how = await hey.call('meter-move').catch(e => e.message); moving = false; hc.note('moving the old meter in: ' + how); $('moveDo').disabled = $('moveLater').disabled = false;
-  if (how === 'gone' || how === 'none') { on = true; old = 'none'; use = null; } else { later = true; hc.trouble('HC-21|I could not remove the old Claude Meter by myself. Remove "Claude Meter" in Windows Settings, Apps, then switch the meter on again.'); } paint();
+  if (how === 'gone' || how === 'none') { on = true; old = 'none'; use = null; told = false; } else { later = true; hc.trouble('HC-21|I could not remove the old Claude Meter by myself. Remove "Claude Meter" in Windows Settings, Apps, then switch the meter on again.'); } paint();
 };
 $('moveDo').onclick = moveIn; $('moveLater').onclick = () => { later = true; hey.call('meter-later'); paint(); };
-$('mOn').onchange = async e => { if (e.target.checked && old !== 'none') return moveIn(); on = e.target.checked; if (!on) { use = null; hc.usedUp(0); } paint(); await hey.call('meter-on', on); };
+$('mOn').onchange = async e => { if (e.target.checked && had()) return moveIn(); on = e.target.checked; told = false; if (!on) { use = null; hc.usedUp(0); } paint(); await hey.call('meter-on', on); };
 for (const r of document.getElementsByName('where')) r.onchange = () => hey.call('meter-tell', 'show ' + r.value);
 for (const b of document.querySelectorAll('[data-open]')) b.onclick = () => hey.call('meter-tell', 'open ' + b.dataset.open);
 $('mUsed').onchange = e => hey.call('meter-tell', 'used ' + (e.target.checked ? 'on' : 'off'));

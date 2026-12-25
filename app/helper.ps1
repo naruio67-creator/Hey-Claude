@@ -205,6 +205,21 @@ public static class Hc {
     bool veiled = Veiled(claude); if (lower && !veiled) SetWindowPos(claude, new IntPtr(1), 0, 0, 0, 0, 0x13); Back(before, claude); if (veiled) { Afloat(claude); return; }
     if (!lower && above != IntPtr.Zero && Shown(above)) SetWindowPos(claude, above, 0, 0, 0, 0, 0x13);
   }
+  // Each time something is done to Claude's window, it jumps in front for a moment, and a key pressed just then lands in it. While this guard is on, the window that had the keyboard gets it back within a few milliseconds.
+  static IntPtr watched, owner, over; static bool sink; static System.Threading.Thread guard; static readonly object post = new object();
+  static IntPtr asked; static bool his;      // watched is -1 while Claude is still being opened: then it is any window of Claude's
+  static bool Claudes(IntPtr h) { if (h == asked) return his; asked = h; his = false; try { uint pid; GetWindowThreadProcessId(h, out pid); his = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName.ToLowerInvariant() == "claude"; } catch { } return his; }
+  public static void Guard(IntPtr claude, IntPtr home, bool lower, IntPtr above) {
+    lock (post) { watched = claude; owner = home; sink = lower; over = above; if (claude != IntPtr.Zero && (guard == null || !guard.IsAlive)) { guard = new System.Threading.Thread(Stand); guard.IsBackground = true; guard.Priority = System.Threading.ThreadPriority.AboveNormal; guard.Start(); } }
+  }
+  static void Stand() {
+    for (;;) {
+      IntPtr c, to, up; bool low; lock (post) { c = watched; to = owner; up = over; low = sink; if (c == IntPtr.Zero) { guard = null; return; } }
+      IntPtr f = Foreground(); if (f == c || c == new IntPtr(-1) && f != to && f != IntPtr.Zero && Claudes(f)) { if (to != c && Shown(to)) { INPUT[] i = new INPUT[1]; SendInput(1, i, Marshal.SizeOf(typeof(INPUT))); SetForegroundWindow(to); if (!low && up != IntPtr.Zero && Shown(up)) SetWindowPos(c, up, 0, 0, 0, 0, 0x13); } }
+      else if (f != IntPtr.Zero && f != to) lock (post) if (watched == c) owner = f;      // you went to another window: from now on that one
+      System.Threading.Thread.Sleep(2);
+    }
+  }
   // The nearest window that lies over this one, so that it can go back to its place among them.
   public static IntPtr Above(IntPtr claude) {
     IntPtr last = IntPtr.Zero; bool found = false;
@@ -346,9 +361,9 @@ public static class Sound {
 // The small pop-up: a dark bar that never takes the keyboard away from what you are doing, unless you type in it.
 public static class Bar {
   static readonly object gate = new object();
-  static string you = "", claude = "", state = "listen", hint = ""; static bool guess, want, fromStart, all;   // all: everything you typed is selected (Ctrl+A)
+  static string you = "", claude = "", state = "listen", hint = ""; static bool guess, want, fromStart;
   static float level, shownLevel, left = -1;
-  static BarForm form; static string clicked = "", typed = "", moved = ""; static IntPtr handle; static bool cancel; static float see = .7f, big = 1f; static bool placedByHand, fromTop; static int spotX, spotY, scroll;
+  static BarForm form; static string clicked = "", moved = ""; static IntPtr handle; static bool cancel; static float see = .7f, big = 1f; static bool placedByHand, fromTop; static int spotX, spotY, scroll;
   public const int W = 640;
   static volatile bool light;   // the colours: each one for dark, and for light
   public static void Theme(bool l) { light = l; }
@@ -369,25 +384,37 @@ public static class Bar {
     t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start(); up.WaitOne(8000);
   }
   // state: open (waking Claude), listen, think, answer, ask, missed, note (a message from the app), place (being moved),
-  // type (it has the keyboard and waits for Enter), done (the answer is there; typing starts a new question), over (closed, but the mouse is still on it)
-  public static void Show() { Start(); lock (gate) { all = false; you = claude = hint = ""; state = "listen"; guess = false; want = true; cancel = false; clicked = typed = ""; left = -1; scroll = 0; fromStart = false; } }
+  // type (nothing sent yet), done (the answer is there), over (closed, but the mouse is still on it). When it is for typing, the box is there in every one of them
+  public static void Show() { Start(); lock (gate) { NoBox(); you = claude = hint = ""; state = "listen"; guess = false; want = true; cancel = false; clicked = ""; left = -1; scroll = 0; fromStart = false; } }
   public static void Hide() { lock (gate) { want = false; left = -1; } }
   public static bool Showing { get { lock (gate) return want; } }
-  public static string TakeText() { lock (gate) { string t = typed; typed = ""; return t; } }
   static bool Typing(string s) { return s == "type" || s == "done"; }
-  // While you are writing something, nothing may close it. SinceKey: how long ago you pressed a key in it, in ms.
+  // ---- the box you type in. It is there as long as the pop-up is for typing, whatever Claude is doing, and what stands in it is kept apart from the conversation (you, claude) ----
+  static bool box; static string text = ""; static int pos, mark, blinkAt, haltAt;      // pos: where the cursor is; mark: the other end of what is selected; haltAt: when the stop button was pressed
+  static readonly List<string> outbox = new List<string>();                             // sent with Enter and not taken by the helper yet: each one waits its turn
+  static bool Late { get { return box && outbox.Count > 0; } }                          // you sent something else since: what the helper says now is about the message before
+  static void NoBox() { box = false; text = ""; pos = mark = haltAt = 0; outbox.Clear(); }
+  static void Touch() { keyAt = blinkAt = Environment.TickCount | 1; }                  // the cursor always shows right after a key or a click
+  public static string TakeText() { lock (gate) { if (outbox.Count == 0) return ""; string t = outbox[0]; outbox.RemoveAt(0); return t; } }
+  public static string Written { get { lock (gate) return text; } }
+  public static void GiveBack(string t) { lock (gate) { if (box && text.Trim().Length == 0) { text = t; pos = mark = t.Length; } } }      // it could not be sent, so it is not lost
+  static void Send() { lock (gate) { string t = text.Trim(); if (!box || !want || t.Length == 0) return; Touch(); outbox.Add(t); text = ""; pos = mark = haltAt = 0; if (clicked == "halt") clicked = ""; you = t; claude = hint = ""; guess = fromStart = false; scroll = 0; left = -1; state = "think"; } }
+  static void Put(string add) { lock (gate) { int a = Math.Min(pos, mark), b = Math.Max(pos, mark); if (!box || !want || add.Length == 0) return; Touch(); if (text.Length - (b - a) >= 4000) return; text = text.Substring(0, a) + add + text.Substring(b); pos = mark = a + add.Length; } }
+  static void Erase(int way, bool word) { lock (gate) { if (!box || !want) return; Touch(); if (mark == pos) mark = word ? Word(pos, way) : Beside(pos, way); int a = Math.Min(pos, mark), b = Math.Max(pos, mark); text = text.Remove(a, b - a); pos = mark = a; } }
+  static void Caret(int to, bool select) { lock (gate) { if (!box || !want) return; Touch(); pos = Math.Max(0, Math.Min(text.Length, to)); if (!select) mark = pos; } }
+  static int Beside(int i, int way) { int n = Math.Max(0, Math.Min(text.Length, i + way)); if (n > 0 && n < text.Length && char.IsLowSurrogate(text[n]) && char.IsHighSurrogate(text[n - 1])) n += way; return n; }      // one character on; a picture character counts as one
+  static int Word(int i, int way) { if (way < 0) { while (i > 0 && text[i - 1] == ' ') i--; while (i > 0 && text[i - 1] != ' ') i--; } else { while (i < text.Length && text[i] != ' ') i++; while (i < text.Length && text[i] == ' ') i++; } return i; }
+  // While you are writing something, nothing may close it. SinceKey: how long ago you pressed a key in it, or clicked in it, in ms.
   static int keyAt; public static int SinceKey { get { int k = keyAt; if (k == 0) return int.MaxValue; int d = unchecked(Environment.TickCount - k); return d < 0 ? int.MaxValue : d; } }
-  public static bool Draft { get { lock (gate) return state == "type" && you.Trim().Length > 0; } }
-  public static void Quiet() { Start(); lock (gate) { want = false; cancel = false; clicked = typed = ""; left = -1; } }   // for the modes without the pop-up: forget an X from before
-  static void Key(string add, bool back, bool wordBack) { lock (gate) { keyAt = Environment.TickCount;
-    if (all && state == "type") { all = false; you = back || wordBack ? "" : add; return; } all = false;
-    if (state == "done") { you = claude = hint = ""; scroll = 0; state = "type"; } if (state != "type") return;
-    if (wordBack) { string t = you.TrimEnd(); int i = t.LastIndexOf(' '); you = i < 0 ? "" : t.Substring(0, i + 1); } else if (back) { if (you.Length > 0) you = you.Substring(0, you.Length - 1); } else if (you.Length < 4000) you += add; } }
-  public static void You(string t, bool isGuess) { lock (gate) { all = false; you = t; guess = isGuess; claude = ""; scroll = 0; fromStart = false; } }
-  public static void Claude(string t) { lock (gate) claude = t; }
-  public static void FromStart() { lock (gate) fromStart = true; }   // show a long answer from its first line
-  public static void State(string s) { lock (gate) { state = s; if (s != "listen" && s != "done") left = -1; } }
-  public static void Hint(string t) { lock (gate) hint = t; }
+  static IntPtr home; public static IntPtr Home { set { home = value; } }      // the window you came from. When the pop-up closes with the keyboard in it, that one gets it at once, before Windows gives it to whatever lies on top
+  public static volatile bool Under;      // the mouse is on an answer in the typing pop-up: it is being read, or you are about to type again
+  public static bool Draft { get { lock (gate) return text.Trim().Length > 0 || outbox.Count > 0; } }
+  public static void Quiet() { Start(); lock (gate) { NoBox(); want = false; cancel = false; clicked = ""; left = -1; } }   // for the modes without the pop-up: forget an X from before
+  public static void You(string t, bool isGuess) { lock (gate) { if (Late) return; you = t; guess = isGuess; claude = ""; scroll = 0; fromStart = false; } }
+  public static void Claude(string t) { lock (gate) if (!Late) claude = t; }
+  public static void FromStart() { lock (gate) if (!Late && !fromStart) { fromStart = true; scroll = 0; } }   // show a long answer from its first line
+  public static void State(string s) { lock (gate) { if (Late) return; if (s == "type") box = true; if (s != "answer" && s != "think") haltAt = 0; state = s; if (s != "listen" && s != "done") left = -1; } }
+  public static void Hint(string t) { lock (gate) if (!Late) hint = t; }
   public static void Left(float v) { lock (gate) left = v; }         // how much of the wait before closing is left, 0 to 1
   public static void Level(float v) { lock (gate) level = v; }
   public static string TakeClick() { lock (gate) { string c = clicked; clicked = ""; return c; } }
@@ -425,39 +452,99 @@ public static class Bar {
     }
     return lines;
   }
-  public class View { public string You = "", Claude = "", State = "listen", Hint = ""; public bool Guess, FromStart, All; public float Level, Scale = 1, Left = -1; public double Time; public int Scroll, Room = 9; public Rectangle Close, Open; public int More; }
+  // Wrapping a long answer anew for every picture would make typing slow, so each paragraph is kept as it was wrapped.
+  static readonly Dictionary<string, List<string>> folds = new Dictionary<string, List<string>>();
+  static List<string> Fold(Graphics g, string text, Font f, float width, StringFormat sf) {
+    List<string> all = new List<string>(); string size = f.Size + " " + width + " "; if (folds.Count > 500) folds.Clear();
+    foreach (string para in text.Replace("\r", "").Split('\n')) { List<string> l; if (!folds.TryGetValue(size + para, out l)) folds[size + para] = l = Wrap(g, para, f, width, sf); all.AddRange(l); }
+    return all;
+  }
+  // The box: where each of its lines begins, how far along a line a place in it is, and the box itself.
+  static string rowsOf; static float rowsIn; static List<int> rowsAt;
+  static List<int> Rows(Graphics g, string t, Font f, float width, StringFormat sf) {
+    if (rowsOf == t && rowsIn == width) return rowsAt; List<int> at = new List<int>(); int from = 0; at.Add(0);
+    for (;;) {
+      int fits = 1, most = Math.Min(t.Length - from, 400); if (g.MeasureString(t.Substring(from, Math.Max(0, most)), f, 100000, sf).Width <= width && most == t.Length - from) break;
+      while (fits < most) { int half = (fits + most + 1) / 2; if (g.MeasureString(t.Substring(from, half), f, 100000, sf).Width <= width) fits = half; else most = half - 1; }
+      int cut = t.LastIndexOf(' ', Math.Min(t.Length - 1, from + fits), Math.Min(t.Length - 1, from + fits) - from + 1); from = cut > from ? cut + 1 : from + fits; if (from >= t.Length) break; at.Add(from);
+    }
+    rowsOf = t; rowsIn = width; return rowsAt = at;
+  }
+  static bool Leftward(char c) { return c >= 0x590 && c <= 0x8FF || c >= 0xFB1D && c <= 0xFDFF || c >= 0xFE70 && c <= 0xFEFC; }      // Arabic and Hebrew run from right to left
+  static float Along(Graphics g, string line, int i, Font f, StringFormat sf) {
+    if (line.Length == 0) return 0; bool other = false; foreach (char c in line) if (Leftward(c)) { other = true; break; }
+    if (!other) return i == 0 ? 0 : g.MeasureString(line.Substring(0, i), f, 100000, sf).Width;
+    StringFormat one = new StringFormat(sf); one.SetMeasurableCharacterRanges(new CharacterRange[] { new CharacterRange(i == 0 ? 0 : i - 1, 1) }); RectangleF r = g.MeasureCharacterRanges(line, f, new RectangleF(0, 0, 100000, 1000), one)[0].GetBounds(g);
+    return i == 0 != Leftward(line[i == 0 ? 0 : i - 1]) ? r.Left : r.Right;
+  }
+  static string Row(View v, int i) { int from = v.Rows[i]; return v.Text.Substring(from, (i + 1 < v.Rows.Count ? v.Rows[i + 1] : v.Text.Length) - from); }
+  const int Most = 4;                // so many lines of the box show at once
+  static void Field(Graphics g, View v, Font f, Font small, StringFormat sf, float y0, float x1) {
+    float k = v.Scale, lh = 25 * k, x0 = 52 * k, tx = 62 * k, y = y0 + 18.5f * k; int rows = Math.Min(Most, v.Rows.Count); bool busy = v.State == "think" || v.State == "answer", some = v.Text.Trim().Length > 0;
+    Color bright = Tone(0xC79BFF, 0x8E3FD6); RectangleF r = new RectangleF(x0, y0 + 10 * k, x1 - x0, 40 * k + (rows - 1) * lh);
+    using (GraphicsPath p = Round(r, 24 * k)) {
+      using (SolidBrush s = new SolidBrush(Color.FromArgb((int)(255 * Math.Max(see, .5f)), v.Here ? Tone(0x3A2459, 0xFFFFFF) : Tone(0x2A1A3F, 0xF6F0F9)))) g.FillPath(s, p);
+      if (v.Here) using (Pen glow = new Pen(Color.FromArgb(light ? 46 : 70, bright), 6.5f * k)) g.DrawPath(glow, p);
+      using (Pen edge = new Pen(v.Here ? bright : Tone(0x5F4879, 0xD6C7DF), (v.Here ? 2.2f : 1f) * k)) g.DrawPath(edge, p);
+    }
+    int a = Math.Min(v.Pos, v.Mark), b = Math.Max(v.Pos, v.Mark); Color quiet = Tone(0xC6B5D8, 0x75607F); float used = 0;
+    using (SolidBrush ink = new SolidBrush(v.Here ? Tone(0xFFFFFF, 0x2A1833) : quiet)) using (SolidBrush mark = new SolidBrush(Tone(0x76589A, 0xDCC8E6))) for (int i = v.First; i < v.First + rows; i++) {
+      string line = Row(v, i); int from = v.Rows[i], to = from + line.Length; float ly = y + (i - v.First) * lh;
+      if (b > a && a < to && b > from) { float l = Along(g, line, Math.Max(a, from) - from, f, sf), e = Along(g, line, Math.Min(b, to) - from, f, sf); g.FillRectangle(mark, tx + Math.Min(l, e) - 2 * k, ly - k, Math.Abs(e - l) + 4 * k, lh); }
+      g.DrawString(line, f, ink, tx, ly, sf); if (i == v.Rows.Count - 1) used = Along(g, line, line.Length, f, sf);
+      if (v.Here && v.Blink && v.Pos >= from && (v.Pos < to || i == v.Rows.Count - 1)) { float cx = tx + (v.Text.Length == 0 ? -2 * k : Math.Min(Along(g, line, v.Pos - from, f, sf) + k, x1 - 44 * k - tx)); using (Pen p = new Pen(Tone(0xEBD9FF, 0x7A2FC0), 2.2f * k)) g.DrawLine(p, cx, ly, cx, ly + 23 * k); }
+    }
+    string grey = !v.Here ? "Click here to type" : v.Text.Length > 0 ? "" : busy ? "You can type now. Enter cuts in" : v.Hint.StartsWith("Type here") ? v.Hint : v.You.Length + v.Claude.Length > 0 ? "Type here to keep going" : "Type your message, then press Enter";
+    if (v.Text.Length == 0) using (SolidBrush s = new SolidBrush(v.Here ? Tone(0xBBA8CF, 0x7F6A8B) : quiet)) g.DrawString(grey, f, s, tx + (v.Here ? 3 * k : 0), y, sf);
+    else if (!v.Here && tx + used + 16 * k + g.MeasureString(grey, small, 100000, sf).Width < x1 - 44 * k) using (SolidBrush s = new SolidBrush(Tone(0x9C86B4, 0x9A86A6))) g.DrawString(grey, small, s, tx + used + 14 * k, y + (rows - 1) * lh + 2.5f * k, sf);
+    v.Go = Rectangle.Empty; v.Field = Rectangle.Round(r); v.At = new PointF(tx, y);
+    if (some || busy) { // the round button: sends what is written, or stops the answer while nothing is
+      float cx = x1 - 21 * k, cy = y0 + 30 * k + (rows - 1) * lh, d = 13.5f * k; v.Go = new Rectangle((int)(cx - 20 * k), (int)(cy - 20 * k), (int)(40 * k), (int)(40 * k));
+      using (SolidBrush s = new SolidBrush(Color.FromArgb(!some && v.Held ? 110 : 255, v.Here ? bright : Tone(0x8D6FB5, 0xB48CD0)))) g.FillEllipse(s, cx - d, cy - d, 2 * d, 2 * d); Color sign = Tone(0x24143A, 0xFFFFFF);
+      if (some) using (Pen p = new Pen(sign, 2.3f * k)) { p.StartCap = p.EndCap = LineCap.Round; p.LineJoin = LineJoin.Round; g.DrawLine(p, cx, cy + 5.5f * k, cx, cy - 5.5f * k); g.DrawLines(p, new PointF[] { new PointF(cx - 5 * k, cy - .8f * k), new PointF(cx, cy - 5.8f * k), new PointF(cx + 5 * k, cy - .8f * k) }); }
+      else using (GraphicsPath p = Round(new RectangleF(cx - 4.6f * k, cy - 4.6f * k, 9.2f * k, 9.2f * k), 3 * k)) using (SolidBrush s = new SolidBrush(sign)) g.FillPath(s, p);
+    }
+  }
+  public class View { public string You = "", Claude = "", State = "listen", Hint = ""; public bool Guess, FromStart; public float Level, Scale = 1, Left = -1; public double Time; public int Scroll, Room = 9; public Rectangle Close, Open; public int More;
+    // the box. Here: the keyboard is in it; Blink: the cursor shows just now; Top: the pop-up hangs from the top of the screen, so the box is its first line; Held: the stop button was just pressed
+    public bool Box, Here, Blink, Top, Held; public string Text = ""; public int Pos, Mark, First; public List<int> Rows; public Rectangle Field, Go; public PointF At; }
   // Draws the whole bar.
   public static Bitmap Draw(View v) {
     float k = v.Scale, w = W * k, pad = 20 * k, leftPad = 62 * k, right = 92 * k, lh = 25 * k; string state = v.State;
     StringFormat sf = new StringFormat(StringFormat.GenericTypographic); sf.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces | StringFormatFlags.NoWrap;
     using (Font f = Pick(17 * k, FontStyle.Regular)) using (Font small = Pick(14 * k, FontStyle.Regular)) using (Bitmap one = new Bitmap(1, 1)) using (Graphics m = Graphics.FromImage(one)) {
       m.TextRenderingHint = TextRenderingHint.AntiAlias;
-      string top = state == "note" ? v.Hint : state == "place" ? "Drag me where you want me, then press X" : state == "ask" ? "Claude needs your OK. Click here to see it" : v.You.Length > 0 ? v.You : state == "open" ? "Waking Claude up. Wait for the chime" : state == "missed" ? "Claude missed that. Please say it again" : state == "type" ? "Type your message, then press Enter" : "What can I help you with?";
-      List<string> a = Wrap(m, top, f, w - leftPad - right, sf), b = v.Claude.Length > 0 ? Wrap(m, v.Claude, f, w - leftPad - pad, sf) : new List<string>();
+      string top = state == "note" ? v.Hint : state == "place" ? "Drag me where you want me, then press X" : state == "ask" ? "Claude needs your OK. Click here to see it" : v.You.Length > 0 ? v.You : v.Box ? v.Claude : state == "open" ? "Waking Claude up. Wait for the chime" : state == "missed" ? "Claude missed that. Please say it again" : "What can I help you with?";
+      List<string> a = Fold(m, top, f, w - leftPad - right, sf), b = v.Claude.Length > 0 && !(v.Box && v.You.Length == 0) ? Fold(m, v.Claude, f, w - leftPad - pad, sf) : new List<string>();
+      if (v.Box && a.Count > 2) { a = a.GetRange(0, 2); a[1] = a[1].Substring(0, Math.Max(0, a[1].Length - 2)) + "\u2026"; }
+      bool alone = v.Box && a.Count + b.Count == 0 && v.Hint.Length == 0; float edgeAt = w - (alone || v.Top ? 86 : 18) * k; int room = v.Room;      // alone: nothing but the box
+      if (v.Box) { v.Rows = Rows(m, v.Text, f, edgeAt - leftPad - 44 * k, sf); int at = 0; while (at + 1 < v.Rows.Count && v.Rows[at + 1] <= v.Pos) at++; v.First = Math.Max(0, Math.Min(v.Rows.Count, at + 1) - Most); room = Math.Max(3, room - 1 - Math.Min(Most, v.Rows.Count)); }
       if (a.Count > 3) a = a.GetRange(a.Count - 3, 3);
-      int hidden = Math.Max(0, b.Count - v.Room), start = Math.Max(0, Math.Min(hidden, v.FromStart ? v.Scroll : hidden - v.Scroll)); v.More = hidden;
-      if (hidden > 0) b = b.GetRange(start, v.Room);
-      string low = state == "note" ? "" : state == "think" && b.Count == 0 ? "Thinking" : v.Hint.Length > 0 ? v.Hint : hidden > 0 && start < hidden ? "Scroll for more" : "";
-      float h = 60 * k + (a.Count - 1) * lh + (b.Count > 0 ? 14 * k + b.Count * lh : 0) + (low.Length > 0 ? lh : 0);
+      int hidden = Math.Max(0, b.Count - room), start = Math.Max(0, Math.Min(hidden, v.FromStart ? v.Scroll : hidden - v.Scroll)); v.More = hidden;
+      if (hidden > 0) b = b.GetRange(start, room);
+      string low = state == "note" ? "" : state == "think" && b.Count == 0 ? "Thinking" : v.Hint.Length > 0 && !(v.Box && v.Hint.StartsWith("Type here")) ? v.Hint : hidden > 0 && start < hidden ? "Scroll for more" : "";
+      float h = 60 * k + (a.Count - 1) * lh + (b.Count > 0 ? 14 * k + b.Count * lh : 0) + (low.Length > 0 ? lh : 0), field = 0, talk = 0;
+      if (v.Box) { field = 60 * k + (Math.Min(Most, v.Rows.Count) - 1) * lh; talk = alone ? 0 : h - 8 * k; h = talk + field; }
       Bitmap bmp = new Bitmap((int)Math.Ceiling(w), (int)Math.Ceiling(h), PixelFormat.Format32bppPArgb);
       using (Graphics g = Graphics.FromImage(bmp)) {
         g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAlias; g.Clear(Color.Transparent);
         using (GraphicsPath p = Round(new RectangleF(.5f * k, .5f * k, w - 1 * k, h - 1 * k), 28 * k)) using (SolidBrush back = new SolidBrush(Color.FromArgb((int)(255 * see), Tone(0x2C1C42, 0xFDFAFE)))) using (Pen edge = new Pen(Tone(0x6D5489, 0xCDBBD5), k)) { g.FillPath(back, p); g.DrawPath(edge, p); }
         // three sound bars: they follow your voice while it listens and Claude's voice while it answers, and ripple while Claude thinks
+        if (v.Box && v.Top && !alone) g.TranslateTransform(0, field - 8 * k);
         Color rose = Tone(0xCDA3F5, 0x7A3FA8); bool still = Typing(state) || state == "note" || state == "over" || state == "place";
         for (int i = 0; i < 3; i++) {
           double beat = .5 + .5 * Math.Sin(v.Time * (state == "listen" ? 2.2 : 5.5) - i * .9); float loud = v.Level * (i == 1 ? 1.7f : 1f);
           float full = i == 1 ? 12 * k : 26 * k, e = still ? .5f : state == "listen" ? .45f + .1f * (float)beat + .5f * loud : state == "answer" && v.Level > .02f ? .35f + .15f * (float)beat + .6f * loud : .35f + .6f * (float)beat, bh = Math.Max(6 * k, full * Math.Min(1.5f, e));
           using (GraphicsPath p = Round(new RectangleF(22 * k + i * 8 * k, 30 * k - bh / 2, 5 * k, bh), 5 * k)) using (SolidBrush s = new SolidBrush(rose)) g.FillPath(s, p);
         }
-        if (state == "type" && v.Time % 1.06 < .56) { string last = v.You.Length > 0 && a.Count > 0 ? a[a.Count - 1] : ""; float cx = leftPad + (last.Length > 0 ? m.MeasureString(last, f, 100000, sf).Width + 2 * k : -3 * k), cy0 = 30 * k + (a.Count - 1) * lh; using (Pen p = new Pen(rose, 1.8f * k)) g.DrawLine(p, cx, cy0 - 11 * k, cx, cy0 + 10 * k); }
         float y = 30 * k - 11.5f * k; Color ink = state == "ask" || state == "note" ? Tone(0xFFFFFF, 0x2A1833) : v.You.Length == 0 ? Tone(0xD2C2E2, 0x6B5676) : v.Guess ? Tone(0xC6B5D8, 0x75607F) : Tone(0xFFFFFF, 0x2A1833);
-        using (SolidBrush s = new SolidBrush(ink)) using (SolidBrush mark = new SolidBrush(Tone(0x76589A, 0xDCC8E6))) foreach (string l in a) { if (v.All && state == "type") g.FillRectangle(mark, leftPad - 2 * k, y - 1 * k, m.MeasureString(l, f, 100000, sf).Width + 4 * k, lh); g.DrawString(l, f, s, leftPad, y, sf); y += lh; }
+        using (SolidBrush s = new SolidBrush(ink)) foreach (string l in a) { g.DrawString(l, f, s, leftPad, y, sf); y += lh; }
         if (b.Count > 0) {
           y += 5 * k; using (Pen p = new Pen(Tone(0x573F72, 0xE0D2E6), k)) g.DrawLine(p, leftPad, y, w - pad, y); y += 9 * k;
           using (SolidBrush s = new SolidBrush(Tone(0xEBE0F0, 0x3B2646))) foreach (string l in b) { g.DrawString(l, f, s, leftPad, y, sf); y += lh; }
         }
         if (low.Length > 0) using (SolidBrush s = new SolidBrush(Tone(0xC6B5D8, 0x75607F))) g.DrawString(low, low == "Thinking" ? f : small, s, leftPad, y + (low == "Thinking" ? 0 : 2 * k), sf);
+        g.ResetTransform(); if (v.Box) Field(g, v, f, small, sf, v.Top ? 0 : talk, edgeAt);
         // a thin line that runs out just before it closes
         if (v.Left >= 0 && v.Left < 1) using (Pen p = new Pen(Color.FromArgb(170, rose), 2 * k)) { p.StartCap = p.EndCap = LineCap.Round; float len = (w - leftPad - pad) * v.Left; if (len > 1) g.DrawLine(p, leftPad, h - 6 * k, leftPad + len, h - 6 * k); }
         // open the full window, and stop
@@ -477,31 +564,46 @@ public static class Bar {
     protected override CreateParams CreateParams { get { CreateParams c = base.CreateParams; c.ExStyle |= 0x08080088; return c; } } // layered, no-activate, tool window, topmost
     protected override bool ShowWithoutActivation { get { return true; } }
     protected override void WndProc(ref Message m) {
-      if (m.Msg == 0x21) { bool t; lock (gate) t = Typing(state); m.Result = new IntPtr(t ? 1 : 3); return; }  // unless you are typing in it, a click never makes this the active window
+      if (m.Msg == 0x21) { bool t; lock (gate) t = box && want; m.Result = new IntPtr(t ? 1 : 3); return; }  // unless you are typing in it, a click never makes this the active window
       base.WndProc(ref m);
     }
-    protected override void OnKeyPress(KeyPressEventArgs e) { if (e.KeyChar >= ' ' && e.KeyChar != 127) Key(e.KeyChar.ToString(), false, false); e.Handled = true; }
+    protected override bool IsInputKey(Keys k) { return true; }
+    protected override void OnKeyPress(KeyPressEventArgs e) { if (e.KeyChar >= ' ' && e.KeyChar != 127) Put(e.KeyChar.ToString()); e.Handled = true; }
     protected override void OnKeyDown(KeyEventArgs e) {
-      if (e.KeyCode == Keys.Back) Key("", !e.Control, e.Control);
-      else if (e.KeyCode == Keys.Delete) { bool a; lock (gate) a = all; if (a) Key("", true, false); }
-      else if (e.Control && e.KeyCode == Keys.A) { lock (gate) { keyAt = Environment.TickCount; all = state == "type" && you.Length > 0; } }
-      else if (e.Control && (e.KeyCode == Keys.C || e.KeyCode == Keys.X)) { string t = ""; lock (gate) if (all) t = you; if (t.Length > 0) { try { Clipboard.SetText(t); } catch { } if (e.KeyCode == Keys.X) Key("", true, false); } }
-      else if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Right || e.KeyCode == Keys.Home || e.KeyCode == Keys.End) { lock (gate) all = false; }
+      bool ctrl = e.Control && !e.Alt; int p, n; string t; lock (gate) { p = pos; n = text.Length; t = text.Substring(Math.Min(pos, mark), Math.Abs(pos - mark)); }
+      if (e.KeyCode == Keys.Back) Erase(-1, ctrl);
+      else if (e.KeyCode == Keys.Delete) Erase(1, ctrl);
+      else if (ctrl && e.KeyCode == Keys.A) { Caret(0, false); Caret(n, true); }
+      else if (ctrl && (e.KeyCode == Keys.C || e.KeyCode == Keys.X)) { if (t.Length > 0) { try { Clipboard.SetText(t); if (e.KeyCode == Keys.X) Erase(-1, false); } catch { } } }
+      else if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Right) lock (gate) { int way = e.KeyCode == Keys.Left ? -1 : 1; Caret(pos != mark && !e.Shift ? (way < 0 ? Math.Min(pos, mark) : Math.Max(pos, mark)) : ctrl ? Word(pos, way) : Beside(pos, way), e.Shift); }
+      else if (e.KeyCode == Keys.Home || e.KeyCode == Keys.End) Caret(e.KeyCode == Keys.Home ? 0 : n, e.Shift);
       else if (e.KeyCode == Keys.Escape) Gone();
-      else if (e.KeyCode == Keys.Enter) { lock (gate) if (state == "type" && you.Trim().Length > 0) { typed = you.Trim(); you = typed; state = "think"; all = false; } }
-      else if (e.Control && e.KeyCode == Keys.V) { try { Key(Clipboard.GetText().Replace("\r", "").Replace("\n", " "), false, false); } catch { } }
+      else if (e.KeyCode == Keys.Enter) Send();
+      else if (ctrl && e.KeyCode == Keys.V) { try { Put(Clipboard.GetText().Replace("\r", "").Replace("\n", " ")); } catch { } }
       else return; e.Handled = true; e.SuppressKeyPress = true;
+    }
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    View seen; bool here; int shownAt, overAt;
+    // Where in the text the mouse is; next to it: its end.
+    int Pointed(Point p) {
+      View v = seen; if (v == null || v.Rows == null || !v.Field.Contains(p) || v.Text.Length == 0) return int.MaxValue; float k = v.Scale, x = p.X - v.At.X, near = float.MaxValue; int best = 0;
+      int row = Math.Max(v.First, Math.Min(Math.Min(v.First + Most, v.Rows.Count) - 1, v.First + (int)Math.Floor((p.Y - v.At.Y) / (25 * k)))); string line = Row(v, row); StringFormat sf = new StringFormat(StringFormat.GenericTypographic); sf.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces | StringFormatFlags.NoWrap;
+      using (Font f = Pick(17 * k, FontStyle.Regular)) using (Bitmap one = new Bitmap(1, 1)) using (Graphics g = Graphics.FromImage(one)) { g.TextRenderingHint = TextRenderingHint.AntiAlias; for (int i = 0; i <= line.Length; i++) { float d = Math.Abs(Along(g, line, i, f, sf) - x); if (d < near) { near = d; best = i; } } }
+      return v.Rows[row] + (best == line.Length && row < v.Rows.Count - 1 ? Math.Max(0, best - 1) : best);      // the end of a line that goes on belongs to the next one
     }
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetWindowLong(IntPtr h, int i);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int n);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] static extern int SetWindowLong(IntPtr h, int i, int v);
+    protected override void OnFormClosing(FormClosingEventArgs e) { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Gone(); } }      // Alt+F4 puts it away like the X, and it can come back
     // closing happens right here, at once, whatever the rest of the app is busy with
     static void Gone() { lock (gate) { clicked = "stop"; want = false; cancel = true; } }
     Point grab, from; bool down, dragging; Point at;
-    protected override void OnMouseDown(MouseEventArgs e) { down = true; dragging = false; grab = Cursor.Position; from = at; }
+    protected override void OnMouseDown(MouseEventArgs e) { bool t; lock (gate) { t = box && want; if (t) Touch(); } if (t && GetForegroundWindow() != Handle) SetForegroundWindow(Handle); down = true; dragging = false; grab = Cursor.Position; from = at; }
     protected override void OnMouseMove(MouseEventArgs e) {
-      Cursor = dragging ? Cursors.SizeAll : Cursors.Hand; if (!down) return; Point p = Cursor.Position;
+      Cursor = dragging ? Cursors.SizeAll : box && seen != null && seen.Field.Contains(e.Location) && !seen.Go.Contains(e.Location) ? Cursors.IBeam : Cursors.Hand; if (!down) return; Point p = Cursor.Position;
       if (!dragging && Math.Abs(p.X - grab.X) + Math.Abs(p.Y - grab.Y) < 6) return; dragging = true;
       at = new Point(from.X + p.X - grab.X, from.Y + p.Y - grab.Y); SetWindowPos(Handle, new IntPtr(-1), at.X, at.Y, 0, 0, 0x11);
     }
@@ -510,24 +612,32 @@ public static class Bar {
       if (dragging) { dragging = false; Rectangle r = Screen.FromPoint(new Point(at.X + last.Width / 2, at.Y + last.Height / 2)).WorkingArea;
         lock (gate) { fromTop = at.Y + last.Height / 2 < r.Y + r.Height / 2; placedByHand = true; spotX = at.X + last.Width / 2; spotY = fromTop ? at.Y : at.Y + last.Height; moved = spotX + " " + spotY + " " + (fromTop ? 1 : 0); } return; }
       if (close.Contains(e.Location)) { Gone(); return; }
+      if (box && want && seen != null) { // a button, or else the cursor goes into the box: where you clicked in the text, or at its end
+        bool some = seen.Text.Trim().Length > 0; if (seen.Go.Contains(e.Location)) { if (some) Send(); else lock (gate) { clicked = "halt"; haltAt = Environment.TickCount | 1; } return; }
+        if (!open.Contains(e.Location) && (seen.State != "ask" || seen.Field.Contains(e.Location))) { Caret(Pointed(e.Location), false); return; }
+      }
       lock (gate) clicked = state == "place" ? "" : open.Contains(e.Location) || state == "ask" ? "open" : "";
     }
-    protected override void OnMouseWheel(MouseEventArgs e) { lock (gate) { int s = scroll + (e.Delta > 0 ? 2 : -2) * (fromStart ? -1 : 1); scroll = Math.Max(0, Math.Min(more, s)); } }
+    protected override void OnMouseWheel(MouseEventArgs e) { if (more > 0) lock (gate) { int s = (fromStart ? scroll : more - scroll) + (e.Delta > 0 ? -2 : 2); fromStart = s < more; scroll = fromStart ? Math.Max(0, s) : 0; } }      // scrolled up, it stays at that line while the answer grows; at the end it follows again
     Size last;
     void Step() {
-      View v = new View(); bool w; float l; bool hand, top; int sx, sy; float grow; lock (gate) { v.You = you; v.Claude = claude; v.State = state; v.Guess = guess; v.Hint = hint; v.Left = left; v.Scroll = scroll; v.FromStart = fromStart; v.All = all; w = want; l = state == "answer" ? Math.Min(1, Sound.Now * 2.2f) : level; hand = placedByHand; top = fromTop; sx = spotX; sy = spotY; grow = big; }
+      View v = new View(); bool w; float l; bool hand, top; int sx, sy; float grow; lock (gate) { v.You = you; v.Claude = claude; v.State = state; v.Guess = guess; v.Hint = hint; v.Left = left; v.Scroll = scroll; v.FromStart = fromStart; v.Box = box; v.Text = text; v.Pos = pos; v.Mark = mark; v.Held = haltAt != 0 && Environment.TickCount - haltAt < 4000; w = want; l = state == "answer" ? Math.Min(1, Sound.Now * 2.2f) : level; hand = placedByHand; top = fromTop; sx = spotX; sy = spotY; grow = big; }
       // it stays while the mouse is on it, so an answer never disappears under your eyes; the X always closes it at once
       bool over = Visible && alpha > 0 && new Rectangle(at, last).Contains(Cursor.Position); if (!over || w) overSince = 0; else if (overSince == 0) overSince = Environment.TickCount;
-      bool stay = !w && over && !Cancelled && Environment.TickCount - overSince < 120000 && (v.Claude.Length > 0 || v.State == "over"); if (stay) { v.State = "over"; v.Left = -1; v.Hint = "Move the mouse away to close"; }
-      if (!w && !stay && alpha <= 0) { if (Visible) Visible = false; tick.Interval = 60; return; }
+      bool stay = !w && over && !Cancelled && Environment.TickCount - overSince < 120000 && (v.Claude.Length > 0 || v.State == "over"); if (stay) { v.State = "over"; v.Left = -1; v.Hint = "Move the mouse away to close"; v.Box = false; }
+      if (!over || !v.Box || v.Claude.Length == 0) overAt = 0; else if (overAt == 0) overAt = Environment.TickCount; Under = overAt != 0 && Environment.TickCount - overAt < 120000;
+      if (!w && !stay && alpha <= 0) { if (Visible) Visible = false; here = Under = false; tick.Interval = 60; return; }
       tick.Interval = 33; if (dragging) return;
-      if (alpha <= 0 || hand) { area = Screen.FromPoint(hand ? new Point(sx, top ? sy + 1 : sy - 1) : Cursor.Position).WorkingArea; } if (alpha <= 0) { began = Environment.TickCount; }
+      if (alpha <= 0 || hand) { area = Screen.FromPoint(hand ? new Point(sx, top ? sy + 1 : sy - 1) : Cursor.Position).WorkingArea; } if (alpha <= 0) { began = Environment.TickCount; shownAt = began; }
+      if (!w && GetForegroundWindow() == Handle && home != Handle && IsWindowVisible(home) && !IsIconic(home)) SetForegroundWindow(home);
+      bool front = GetForegroundWindow() == Handle || Environment.TickCount - shownAt < 450 && w; if (front && !here) blinkAt = Environment.TickCount; here = front; v.Here = here && w; v.Blink = (Environment.TickCount - blinkAt) % 1060 < 560; v.Top = hand && top;      // it gets the keyboard a moment after it shows
       alpha = w || stay ? Math.Min(1, alpha + .34f) : Math.Max(0, alpha - .5f); shownLevel += (l - shownLevel) * .45f;
       float k = 1; try { k = Math.Max(1, GetDpiForWindow(Handle) / 96f); } catch { } k *= grow;
       v.Scale = k; v.Level = shownLevel; v.Time = (Environment.TickCount - began) / 1000.0; v.Room = Math.Max(4, Math.Min(14, (int)((area.Height * .55f - 90 * k) / (25 * k))));
-      if (!Visible) { int ex = GetWindowLong(Handle, -20); SetWindowLong(Handle, -20, Typing(v.State) ? ex & ~0x08000000 : ex | 0x08000000); Visible = true; if (!IsWindowVisible(Handle)) ShowWindow(Handle, 4); }   // a program started without a window gets its first window hidden too
+      int ex = GetWindowLong(Handle, -20), wish = v.Box ? ex & ~0x08000000 : ex | 0x08000000; if (ex != wish) SetWindowLong(Handle, -20, wish);      // only the box may take the keyboard
+      if (!Visible) { Visible = true; if (!IsWindowVisible(Handle)) ShowWindow(Handle, 4); }   // a program started without a window gets its first window hidden too
       using (Bitmap b = Draw(v)) {
-        close = v.Close; open = v.Open; more = v.More;
+        close = v.Close; open = v.Open; more = v.More; seen = v;
         int x = hand ? sx - b.Width / 2 : area.X + (area.Width - b.Width) / 2, yy = !hand ? area.Bottom - b.Height - (int)(28 * k) : top ? sy : sy - b.Height;
         at = new Point(Math.Max(area.X, Math.Min(area.Right - b.Width, x)), Math.Max(area.Y, Math.Min(area.Bottom - b.Height, yy))); last = b.Size; Point zero = new Point(0, 0); Size size = b.Size;
         IntPtr screen = GetDC(IntPtr.Zero), mem = CreateCompatibleDC(screen), hb = b.GetHbitmap(Color.FromArgb(0)), old = SelectObject(mem, hb);
@@ -685,6 +795,7 @@ function Note-Home {
 }
 function Hold-Back { $s = $script:stage; if ($s) { [Hc]::KeepBack($s.h, $(if ($s.inBar) { [Bar]::Handle } else { $s.before }), -not $s.keep, $s.above); if (-not $s.keep) { [Hc]::Afloat($s.h) } } }
 function Stage-Off($show) {
+  [Hc]::Guard([IntPtr]::Zero, [IntPtr]::Zero, $false, [IntPtr]::Zero)      # from here on Claude may come to the front again
   if ($script:owe) { # first find out which chat that was, because its page is left now
     if ($show) { [void](Remember $script:owe); $script:owe = $null } else { Settle-Owed; if ($script:owe) { if (-not [Hc]::Closed) { return }; $script:owe = $null } }
   }
@@ -736,9 +847,9 @@ function Mind-Front($since) {
 
 # ---- moving around in Claude ----
 function Quit { [Bar]::Cancelled -or $script:asked -or ($script:starting -and $script:leftText -and (Asked-Already)) }
-$looked = ''; $starting = $false; function Asked-Already { # the question about how much is left, while Claude is still getting ready
+$looked = ''; $askedIn = 'bar'; $starting = $false; function Asked-Already { # the question about how much is left, while Claude is still getting ready
   if (-not [Hc]::Words -or [Hc]::WordsAgo -lt $(if ([Hc]::WordsGood) { 550 } else { 1600 })) { return $false }
-  $w = [Hc]::Words; if ($w -eq $script:looked) { return $false }; $script:looked = $w; $script:asked = Asks-Left $w $true; return $script:asked
+  $w = [Hc]::Words; if ($w -eq $script:looked) { return $false }; $script:looked = $w; $script:asked = Asks-Left $w $true; if ($script:asked) { Show-Left $script:askedIn $w }; return $script:asked
 }
 function Wait-Page($h, $test, $ms) {
   $c = [Diagnostics.Stopwatch]::StartNew()
@@ -783,7 +894,9 @@ function Find-Claude($want) {
   if ($want -and $want -notlike 'full*') { $hid = @(Claude-Windows | Where-Object { -not $_.Visible -and $_.Title -match 'Claude$' -and $_.Area -gt 90000 }) | Select-Object -First 1; if ($hid -and [Hc]::Veil($hid.Handle)) { $script:wasAway = $true } }
   try { Open-Link $go } catch { Uncover-All; return $null }; $c = [Diagnostics.Stopwatch]::StartNew()   # no Claude on this PC
   while ($c.ElapsedMilliseconds -lt 45000) { if (Quit) { # it is still coming up: wait for it, so it can be put away again before anyone sees it
-      if ($hid) { while ($c.ElapsedMilliseconds -lt 8000 -and -not [Hc]::Urgent -and -not (Claude-Main)) { Start-Sleep -Milliseconds 100 }; Start-Sleep -Milliseconds 300; Let-Go $hid.Handle }; return $null }
+      if ($hid) { while ($c.ElapsedMilliseconds -lt 8000 -and -not [Hc]::Urgent -and -not (Claude-Main)) { Start-Sleep -Milliseconds 100 }; Start-Sleep -Milliseconds 300; Let-Go $hid.Handle }
+      else { $f = [Hc]::Foreground(); while ($c.ElapsedMilliseconds -lt 15000 -and -not [Hc]::Urgent) { $w = Claude-Main; if ($w) { [Hc]::Tuck($w.Handle); if ([Hc]::Foreground() -ne $f) { [void][Hc]::Back($f, $w.Handle) }; Start-Sleep -Milliseconds 400; $w = Claude-Main; if ($w -and -not [Hc]::Iconic($w.Handle)) { [Hc]::Tuck($w.Handle) }; break }; Start-Sleep -Milliseconds 50 } }
+      return $null }
     Start-Sleep -Milliseconds 120; $w = Claude-Main; if ($w) { if ($hid -and $hid.Handle -ne $w.Handle) { [Hc]::Unveil($hid.Handle, [IntPtr]::Zero); $script:wasAway = $false }; return $w.Handle } }
   $script:wasAway = $false; Uncover-All; return $null
 }
@@ -794,7 +907,10 @@ $unsure = 0
 function Start-Voice($h, $ms) { # presses the voice button and waits until Claude listens. Says how it went.
   $c = [Diagnostics.Stopwatch]::StartNew(); $presses = 0; $at = 0; $b = @(); $mic = 0; $stop = 0; $listen = 0; $mute = $false; $muteAt = 0; $again = 0; $known = @{}; $menu = $false; $hidden = 0; $late = $(if ($script:unsure) { 1500 } else { 3500 }); [Sound]::Follow(@(Claude-Ids)); [Sound]::Mark()
   while ($c.ElapsedMilliseconds -lt $ms) {
-    Hold-Back; if (Quit) { return @{ how = 'quit'; names = ''; mute = $mute } }
+    Hold-Back; if (Quit) { # pressed, but not showing yet? It is about to come on: wait for that, so that it can be hung up. Otherwise Claude's microphone stays on out of sight
+      if ($presses -and -not $mic) { for ($i = 0; $i -lt 28; $i++) { Hold-Back; try { if (Voice-On @(Buttons $h)) { break } } catch { }; Start-Sleep -Milliseconds 100 } }
+      return @{ how = 'quit'; names = ''; mute = $mute }
+    }
     try { $b = @(Buttons $h $isPressable) } catch { Start-Sleep -Milliseconds 200; continue }
     if (Voice-On $b) {
       $n = $c.ElapsedMilliseconds; if (-not $mic) { $mic = $n }
@@ -960,7 +1076,7 @@ function End-Talk($why, $again) {
   if (-not $again) { [Bar]::Hide() }; [Bar]::Left(-1); [Sound]::Rest()
   $used = [bool]$(if ($t.typed) { $t.sent } else { $t.said }); if ($used -and -not $t.kept) { $t.kept = Remember $t.h }
   if (-not $t.typed) { Say 'note' ('messages found: ' + $t.how + '; answers shown: ' + $t.shown + '; heard Claude: ' + $t.heard + '; its first sound: ' + [Sound]::First + ' ms after the press'); $ok = Hang-Up $t.h }
-  Say 'ended' $why
+  $script:hungUp = $ok; Say 'ended' $why
   if ($used -and -not $t.kept) { if ($again) { $script:owe = $t.h } else { [void](Keep-Chat $t.h 4000) } }   # closed quickly? The chat still counts as your last one
   if (-not $ok) { Stage-Off $true; Message 'I could not hang up. Press Stop in Claude.' 9000 }      # never leave a live microphone out of sight
   elseif (-not $again) { Stage-Off $false }
@@ -979,7 +1095,7 @@ function Mind-Chat($t, $now) { if (-not $t.kept -and $now - $t.keptAt -gt 500) {
 $loud = ''; function Keep-Loud { try { $r = [Sound]::Loud(@(Get-Process -Name 'Hey Claude' -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.Id })) } catch { $r = 'failed' }; if ($r -ne $script:loud) { $script:loud = $r; Say 'note' ('chimes kept at full volume: ' + $r) } }
 function Begin-Voice($mode, $view, $skipFull, $pad) {
   if ($skipFull) { $f = [Hc]::FullScreen(); if ($f) { Say 'skip' $f.Trim(); return } }
-  $script:asked = $false; $script:looked = ''; $script:starting = $true; Say 'go' ''; $c = [Diagnostics.Stopwatch]::StartNew(); $full = $view -eq 'full'
+  $script:asked = $false; $script:looked = ''; $script:askedIn = $view; $script:starting = $true; Say 'go' ''; $c = [Diagnostics.Stopwatch]::StartNew(); $full = $view -eq 'full'
   if ($view -eq 'bar') { [Bar]::Show(); [Bar]::State('open') } else { [Bar]::Quiet() }
   $fore = [Hc]::Foreground(); $w = Claude-Main; $h = $(if ($w) { $w.Handle } else { $null }); $b = @(); $opened = -not $h
   if ($h) {
@@ -989,7 +1105,7 @@ function Begin-Voice($mode, $view, $skipFull, $pad) {
       $m = Pick $b $mutedNames $null; if ($m) { try { Press $m } catch { } }
       Say 'already' ''; if ($full) { [void][Hc]::Front($h) } elseif ($view -eq 'bar') { Message 'You are already in a voice chat with Claude. Press Stop there first.' 5000 }; return
     }
-  } else { $h = Find-Claude $(if ($full) { 'full' } else { $mode }); if (-not $h) { [Bar]::Hide(); if ($script:asked) { $script:asked = $false; Show-Left $view ([Hc]::Words); [Hc]::NoWords(); Say 'ended' 'you asked how much is left' } elseif (Quit) { Say 'ended' 'closed before it started' } else { Say 'nowindow' ''; Message 'I could not find Claude. Open the Claude app and sign in, then try again.' 7000 }; return }; [Hc]::WakeAccessibility($h); $b = @() }
+  } else { $h = Find-Claude $(if ($full) { 'full' } else { $mode }); if (-not $h) { if ($script:asked) { $script:asked = $false; [Hc]::NoWords(); Say 'ended' 'you asked how much is left'; return }; [Bar]::Hide(); if (Quit) { Say 'ended' 'closed before it started' } else { Say 'nowindow' ''; Message 'I could not find Claude. Open the Claude app and sign in, then try again.' 7000 }; return }; [Hc]::WakeAccessibility($h); $b = @() }
   if ($full) { if ($script:stage) { Stage-Off $true }; [void][Hc]::Front($h) } else {
     Stage-On $h $fore $opened
     if ($stage.held -and $view -eq 'bar' -and -not $stage.keep) { $stage.before = [Bar]::Handle; [void][Hc]::Front([Bar]::Handle); $stage.held = [Hc]::Foreground() -eq $h }   # Claude was in front: the pop-up takes the keyboard, so nothing lands in a hidden window
@@ -1002,9 +1118,10 @@ function Begin-Voice($mode, $view, $skipFull, $pad) {
     $got = Start-Voice $h 14000
   } finally { [Hc]::HoldFront($false); Hold-Back }
   if ($got.how -eq 'on' -or $got.how -eq 'pressed') { $script:hot = $true }
-  if ($script:asked) { $q = [Hc]::Words; [Hc]::NoWords(); if ($view -ne 'quiet') { Show-Left $view $q } else { Say 'left' $view }; [void](Hang-Up $h); Say 'ended' 'you asked how much is left'; Stage-Off $false; $script:asked = $false; return }
-  if (Quit) { [void][Bar]::TakeClick(); [void](Hang-Up $h); Say 'ended' 'closed before it started'; Stage-Off $false; return }
-  if ($got.how -ne 'on') { if ($got.how -eq 'pressed') { [void](Hang-Up $h) }; $m = Limit-Seen $h; if ($got.how -eq 'asks' -and -not $m) { Say 'asks' $got.names; Stage-Off $false; [Bar]::You('', $false); Message 'Claude shows a message that needs you first. Press the arrow to open Claude.' 15000; return }; [Bar]::Hide(); Stage-Off $false; if ($m) { Limited $m } else { Say $got.how $got.names }; return }
+  $cut = Quit   # looked at once: the question can be understood in this very moment
+  if ($script:asked) { $script:asked = $false; [Hc]::NoWords(); $ok = Hang-Up $h; Say 'ended' 'you asked how much is left'; if ($ok) { Stage-Off $false } else { Stage-Off $true; Message 'I could not hang up. Press Stop in Claude.' 9000 }; return }
+  if ($cut) { [void][Bar]::TakeClick(); [void](Hang-Up $h); Say 'ended' 'closed before it started'; Stage-Off $false; return }
+  if ($got.how -ne 'on') { if ($got.how -eq 'pressed') { [void](Hang-Up $h) }; $m = Limit-Seen $h; if ($got.how -eq 'asks' -and -not $m) { Say 'asks' $got.names; Stage-Off $false; [Bar]::Show(); [Bar]::State('ask'); $script:lone = (Now) + 15000; $script:needs = $h; return }; [Bar]::Hide(); Stage-Off $false; if ($m) { Limited $m } else { Say $got.how $got.names }; return }
   $early = $got.mute -or (Said-Enough ([Hc]::Words)); if (-not $early) { Keep-Loud; Start-Sleep -Milliseconds $(if ($got.sure) { 120 } else { [Math]::Max(500, $pad) }); $early = Said-Enough ([Hc]::Words) }
   $script:starting = $false; $script:talk = New-Talk $h $view; $script:talk.early = $early; $script:talk.mute = $got.mute; $script:talk.sure = $got.sure; [Bar]::State('listen'); if ($early) { [Bar]::You(([Hc]::Words), $true) }; if ($mode -ne 'new' -and $script:lost) { [Bar]::Hint('I could not open your last chat, so this is a new one') }
   if (-not $early -and [Hc]::Words) { Guess-Words ([Hc]::Words) }
@@ -1021,22 +1138,47 @@ $byeWords = "^\W*" + $lead + "((" + (@(
 $anewWords = "^\W*" + $lead + "((can|could) (you|we) |let's |i want to )?(start|open|begin|make|create|starting|go to)?( up)?( |^)?(a |an |the )?(brand )?(new|another|fresh|different) (chat|conversation|one)(\W+((and|or) )?(start|open|begin) (a |an )?(new|another|fresh) (chat|conversation|one))*" + $tail
 $backWords = "^\W*" + $lead + "((can|could) (you|we) |let's |i want to )?(go|take me|bring me|get|switch|return|come)? ?(back )?(to )?(the |my |our )?(last|previous|earlier|old|other) (chat|conversation|one)" + $tail
 # "How much do I have left?": the app answers that itself while its meter is on, and Claude is not used for it. In the middle of a conversation the question can be about something else ("how much paint do I have left?"), so there only a sentence that names Claude's usage counts; as the first thing after "Hey Claude" the short forms count too.
+# lab/asks-left.txt holds the sentences this was made with, lab/asks-left.ps1 tries them. The text is made plain first: small letters, one space between words, no signs, common typing slips put right.
 $leftText = ''; $asked = $false; $only = 0; $onlyIn = 'bar'      # only: until when it listens for just this question, while Claude is used up
-$uses = "((claude|plan|session|weekly|week's|daily|current|remaining|usage) )*"; $when = "( ((for|on|in|of|with|until) )?(today|the day|this week|the week|this session|the session|my session|right now|at the moment|my plan|the plan|my claude|claude|you|it resets|the reset))*"
-$have = "(do i (still )?have|have i( still)? got|do i got|i have|i got|i've got|is|is there|are|are there)( still)?"
-$leftSure = "^\W*" + $lead + "((can|could) you )?(" + (@(
-  "how much (more )?(of my |my )?${uses}(usage|claude)( limits?| time)? (${have}( (left|remaining))?|(have|did) i used?|left|remaining)",
-  "(what's|what is|how's|how is|check|show|show me|tell me|give me|read me) (on )?(my |the )?(current |remaining )?(claude|plan|session|weekly) (usage|limits?)( left| remaining| looking| looking like| at| like)*",
-  "when (does|do|will|is|are) (my |the )?claude('s)?( usage| limits?| session| plan)* (reset|resets|resetting|renew|start over|refresh|come back)( again)?",
-  "am i (running|getting) low on (claude|usage|claude usage)") -join "|") + ")" + $when + $tail
-$leftFirst = "^\W*" + $lead + "((can|could) you )?(" + (@(
-  "how (much|many) (more )?(of )?(my |the )?(${uses}(usage|limits?|quota|allowance|tokens?|credits?|messages?|plan|session|week|claude|time)( limits?| usage)? )?(${have} )?(left|remaining)", "how (much|many) (more )?(of )?(my |the )?${uses}(usage|limits?|quota|tokens?|credits?|messages?|plan|session|week|claude )?(have|did) i used?( up)?",
-  "what('s| is| do i have| have i got| do i got)( still)? (left|remaining)", "(what's|what is|what are|how's|how is|how are|check|show|show me|tell me|give me|read me) (on )?(my |the )?${uses}(usage|limits?|quota|allowance)( left| remaining| looking| looking like| doing| at| like| status)*",
-  "(my )?${uses}usage( left| limits?| status| please)*", "when (does|do|will|is|are) (it|this|that|they|(my |the )?${uses}(usage|limits?|quota|session|week|plan)) (reset|resets|resetting|renew|start over|refresh|come back)( again)?", "am i (running|getting) (low|out)( on| of)?( (claude|usage|tokens?|credits?|messages?))?",
-  "(do i (still )?have|have i got|is there) (any|enough|much) ${uses}(usage|tokens?|credits?|messages?)( left| remaining)?") -join "|") + ")" + $when + $tail
+$slips = [ordered]@{ "\b(whats|wats|wat's|waht's|what s)\b" = "what's"; '\b(waht|wat|whta)\b' = 'what'; '\bhows\b' = "how's"; '\bwhens\b' = "when's"; '\bive\b' = "i've"; '\b(hwo|hw|hoe)\b' = 'how'; '\bhowmuch\b' = 'how much'; '\b(mcuh|mutch|muhc|muc|mush)\b' = 'much'; '\bihave\b' = 'i have'; '\b(hav|ahve|haev|hve)\b' = 'have'; '\b(lef|letf|leftt|lft)\b' = 'left'; '\b(usgae|useage|usege|ussage|usag|usuage)\b' = 'usage'; '\b(remaning|remaing|remainig)\b' = 'remaining'; '\b(limt|limmit)\b' = 'limit'; '\b(dose|dos)\b' = 'does'; '\b(chekc|chek)\b' = 'check'; '\b(runing|runnin)\b' = 'running'; '\bu\b' = 'you'; "\b(claude's|claud|clod|clawed|cloud|cluade)\b" = 'claude' }
+$askWith = @{ # the parts the forms below are made of
+  lead = "((ok|okay|oh|ah|uh|um|hm|hmm|er|hey|hey there|hi|hello|good (morning|afternoon|evening)|yo|alright|all right|right|great|good|cool|nice|perfect|thanks|no|yeah|yes|well|so|and|but|now|wait|sorry|actually|listen|look|just|please|man|bro|buddy|dude|my friend|claude|by the way|quick question|one question|one more thing|(for )?(today|this week|the week|this session)|(can|could|would|will) you|can i|do you know|(do you have )?any idea|tell|tell me|tell me about|let me know|know|say|i (want|need|wanna|would like) to know|i wanna know|i'd like to know|i was wondering|i wonder|i'm wondering|check|check on|see|show|show me|give me|read me|get me|look at|look up|pull up|find out) )*"
+  tail = "( (and )?(please|plz|pls|thanks|thank you|thx|man|bro|buddy|dude|my friend|claude|now|then|again|exactly|roughly|real quick|quickly|if you can|for me|though|anyway|currently|ok|okay|eh))*"
+  when = "( (and )?((for|in|on|of|with|until|till|before|by|at) )?(today|tonight|now|right now|the moment|here|you|the day|this week|the week|my week|the rest of (the|this|my) (day|week|session)|(this|the|my) (current )?session|my (claude |max |pro )*(plan|subscription)|it resets|it renews|the (next )?reset|i hit (my|the) limit|so far|already|yet|total|overall|up|claude|to use))*"
+  my = "((my|the|your|our) )?"; mod = "((claude|session|weekly|daily|plan|current|remaining|five hour|5 hour|hourly|total|overall|max|pro|whole) )*"; left = "(left|remaining|remains)"
+  have = "((do|did) (i|we|you) (still )?(have|got)( still)?|have (i|we|you)( still)?( got)?( still)?|(i|we|you) (still )?(have|got)( got)?( still)?|(i've|we've|you've)( still)?( got)?( still)?|(is|are)( there)?( still)?)"
+  got = "((do|did) (i|we) (still )?(have|got)( still)?|have (i|we) (still )?got|(i|we) (still )?(have|got)|(i've|we've) (still )?got)"
+  used = "((have|did|do) (i|we) (already )?used?|(i|we)( have)? (already )?used|(i've|we've) (already )?used|(is|has been) (already )?used)( up)?"
+  like = "( (left|remaining|at|like|look like|looking|looking like|doing|status|level))*"; what = "((what's|what is|what are|what|how's|how is|how are|where's|where is|where are|what about|how about) )?"
+  reset = "((going to|gonna|about to|already) )?(reset|resets|resetting|rest|rests|renew|renews|refresh|refreshes)( again| soon)?"; does = "( does| do| will| is| are|'s)?"; how = "(how (much|many)|what|which)"; wait = "(how long|how much (longer|time)|how many (hours|minutes|days))( (is it|is there|is|do (i|we) have))?( left)? (until|till|before)"
+  near = "(how (close|far) (am|are) (i|we)|(am|are|did|have|will) (i|we) ((getting|almost|nearly|about to|going to|gonna|already) )*(close|near|at|over|hit|reach|reached)) ((to|from) )?"; gone = "((almost|nearly|all|already) )*(done|up|out|gone|finished|over|used up|full|low|reached)"
+}
+$leftSure = @( # these name Claude's usage
+  "<how> (more )?((percent|percentage) )?((of )?<my><mod>)?usage (limits? |time )?(<have> )?<left>", "<how> (<mod>usage <left>|<mod>remaining <mod>usage) <got>", "how much (more )?(of )?<my><mod>claude <mod>(usage |limits? |time )?((<have> )?<left>|<got>|<used>)", "how much ((is|are) )?(my|our) <mod>(usage limits?|claude <mod>(usage|limits?))( (is|are))?( <left>)?",
+  "how much (<have> )?<left> (of|in|on|from|with) <my><mod>(usage|claude <mod>(usage|limits?|plan|subscription)|claude)", "(what's|what is|what do (i|we) have)( still)? <left> of <my><mod>usage",
+  "<what>(my|our) <mod>(claude <mod>(usage|limits?|usage limits?)|usage limits?|remaining <mod>usage|usage <left>)<like>", "(check|check on|show|show me|give me|tell me|read me|pull up|look at) (the )?claude <mod>(usage|limits?|usage limits?)<like>", "what (my|our) <mod>(claude <mod>(usage|limits?)|usage limits?) (is|are)",
+  "(when|what time|what day)<does> <my><mod>(usage|usage limits?|claude( usage| limits?| session| week| plan)*) (<reset>|((come|comes|coming|be) )?back|starts? over)", "(does|do|will|is|did) <my><mod>(usage|usage limits?|claude( usage| limits?)*) <reset>", "<wait> <my><mod>(usage|usage limits?|claude( usage| limits?| session)*) <reset>", "when<does> (i|we) get (my )?(more )?<mod>usage( back| again)?",
+  "(am|are) (i|we) ((running|getting|almost|nearly|really|about to run|going to run) )*(low on|out of|short on) <my><mod>(usage|claude)", "((do|did) (i|we) (still )?have|have (i|we) (still )?got|is there( still)?) ((any|enough|much|some|more|a lot of) )*(of )?<my><mod>usage <left>", "(got )?(any|enough|much) (more )?<mod>usage <left>", "(do|did) (i|we) (still )?have (any|enough|much|some) (more )?<mod>usage", "(do|did) (i|we) still have <mod>usage",
+  "<near><my><mod>(usage|claude) (usage )?limits?", "(is|are) (my|our) <mod>(usage|usage limits?|claude <mod>(usage|limits?)) <gone>", "(did|have) (i|we) (already |almost )?used? (up )?(all )?(of )?(my|our) <mod>usage", "(<what>(my|the) (usage|claude) meter<like>|what (does|is) (my|the) (usage|claude) meter (say|saying|show|showing|at))")
+$leftFirst = @( # these are short, and only clear as the first thing you say
+  "how much (more )?((of )?<my><mod>(usage|limits?|quota|session|weekly|time|percent|claude|five hours|5 hours) )?(<have> )?<left>", "how much (more )?<left> <got>", "how much (more )?(of )?my <mod>plan (<have> )?<left>", "how many (more )?(of )?<my><mod>(percent|tokens|credits|messages|prompts) (<have> )?<left>", "how many (more )?(messages|prompts) can (i|we) (still )?(send|ask)", "(what|which) (percent|percentage) (<have> )?<left>", "(what|how many|how much) (percent|percentage) (am i at|<used>)",
+  "how much (more )?<got>", "how much (more |longer )?can (i|we) (still )?use( you| claude)?", "how much (of (my|the) <mod>(usage|limits?|session|plan) )?<used>", "how much (<have> )?<left> (on|in|of|for) (my|the) <mod>(limits?|session|weekly|five hours|5 hours)",
+  "(what's|what is|what do (i|we) have|what have (i|we) got|what (i|we) have)( still)? <left>( (of|in|on) (my|this|the) <mod>(session|limits?|weekly))?(?! (for (me|you|claude)|((for|on|in|of) )?(today|tonight|the day|this week|the week|my week)))", "<what><my><mod>usage<like>", "how much (<mod>(usage|claude)|((is|are) )?my <mod>(usage|limits?)|is <mod>usage)( (is|are))?( <left>)?", "<what>(my|our) <mod>limits?<like>", "<what>my (weekly|session|five hour|5 hour)<like>", "what('s)? (my|the) <mod>(usage|limits?) (is|are)",
+  "(when|what time|what day)<does> (it|this|<my><mod>(limits?|session|week|weekly|five hours?|5 hours?)) <reset>", "(does|do|will|is|did) (it|<my><mod>(limits?|session|week|weekly)) <reset>", "(when|what time|what day)('s| is) (my|the) (next )?((usage|limit|session|weekly) )?reset", "((my|the) )?(next reset|reset (time|day|date))", "<wait> ((it|<my><mod>(limits?|session|week|weekly)) <reset>|(my|the) (next )?reset)", "when<does> (i|we) get more (messages|tokens|claude)", "when (can|will) (i|we) (be able to )?use (you|claude) again",
+  "(am|are) (i|we) ((running|getting|almost|nearly|really|about to run|going to run) )*(low|out|maxed|maxed out)", "((do|did) (i|we) (still )?have|have (i|we) (still )?got|is there|got)( still)? (any|enough|much|some|a lot)( more)?( (messages|tokens|credits))? <left>", "(any|much) <left>",
+  "<near>(my|the) <mod>limits?", "how (much|long|far) (until|till|to) (my|the) <mod>limits?", "(is|are) (my|our) <mod>(limits?|session) <gone>", "(did|have) (i|we) (already |almost )?used? (up )?(all )?(of )?(my|the) <mod>(limits?|session|messages|credits|tokens)", "(how|where) (am|are|do) (i|we) ((doing|at|standing|stand) )?(on|with|for|in) <my><mod>(usage|limits?)", "(<what>(my|the) meter<like>|what (does|is) (my|the) meter (say|saying|show|showing|at))")
+function Left-Forms($forms) { $p = '^<lead>(' + ($forms -join '|') + ')<when><tail>$'; for ($i = 0; $i -lt 3; $i++) { foreach ($k in $askWith.Keys) { $p = $p.Replace('<' + $k + '>', $askWith[$k]) } }; return $p }
+$leftSure = Left-Forms $leftSure; $leftFirst = Left-Forms $leftFirst
 function Asks-Left($text, $first) {
-  if (-not $script:leftText) { return $false }; $t = ([string]$text).Trim().ToLowerInvariant() -replace [string][char]0x2019, "'"; if ($t.Length -lt 5 -or $t.Length -gt 110 -or $t -notmatch 'left|remain|usage|limit|quota|allowance|used?|reset|low') { return $false }
-  return (Like $t $leftSure) -or ($first -and (Like $t $leftFirst))
+  if (-not $script:leftText) { return $false }; $t = [string]$text; if ($t.Length -lt 5 -or $t.Length -gt 140) { return $false }
+  $t = $t.ToLowerInvariant() -replace [string][char]0x2019, "'" -replace '[.?!;]+\s+(?=\w)', ' and ' -replace "[^a-z0-9' ]+", ' ' -replace ' +', ' '; $t = $t.Trim(); foreach ($k in $script:slips.Keys) { $t = $t -replace $k, $script:slips[$k] }
+  if ((Like $t $script:leftSure) -or ($first -and (Like $t $script:leftFirst))) { return $true }
+  $i = $t.IndexOf(' and '); $n = 0   # two questions in one: "how much usage do I have left, and when does it reset?" In the middle one of the two has to name the usage
+  while ($i -gt 0 -and $n -lt 4) {
+    $a = $t.Substring(0, $i); $b = $t.Substring($i + 5); $x = Like $a $script:leftSure; $y = Like $b $script:leftSure; $n++
+    if (($first -or $x -or $y) -and ($x -or (Like $a $script:leftFirst)) -and ($y -or (Like $b $script:leftFirst))) { return $true }; $i = $t.IndexOf(' and ', $i + 5)
+  }
+  return $false
 }
 function Show-Left($view, $question) { # the numbers in the pop-up for a moment; in the background they are only said out loud
   Say 'left' $view; if ($view -eq 'quiet') { return }
@@ -1055,14 +1197,14 @@ function Order-In($text) { # which order this is, if it is one: new, back, end (
   return ''
 }
 # "Go back to the last conversation": the newest chat used here before the one on screen
-$chats = New-Object Collections.ArrayList
+$chats = New-Object Collections.ArrayList; $hungUp = $true; $needs = $null
 function Note-Chat($u) { if (Is-Chat $u) { $chats.Remove($u); $chats.Insert(0, $u); while ($chats.Count -gt 12) { $chats.RemoveAt($chats.Count - 1) } } }
 function Chat-Before($now) { foreach ($u in $chats) { if ($u -ne $now) { return $u } }; return '' }
 # You are done, and the careful version is there. If that one does not come, the rough one has to do.
 $ears = $false
 function Said-All { $a = [Hc]::WordsAgo; return $a -ge $(if ([Hc]::WordsGood) { 900 } elseif ($script:ears) { 3000 } else { 900 }) }
 function Do-Order($t, $text) { # true when that was it for this conversation
-  $first = $t.first1; $t.first1 = $false; if (Asks-Left $text $first) { [Hc]::NoWords(); $v = $t.view; End-Talk 'you asked how much is left' $true; Stage-Off $false; Show-Left $v $text; return $true }
+  $first = $t.first1; $t.first1 = $false; if (Asks-Left $text $first) { [Hc]::NoWords(); Show-Left $t.view $text; End-Talk 'you asked how much is left' $true; if ($script:hungUp) { Stage-Off $false }; return $true }
   $order = Order-In $text; $t.bye = $order -eq 'bye'
   if ($order) { [Hc]::NoWords() }
   if ($order -eq 'new') { $script:anew = 'new', $t.view; End-Talk 'you asked for a new chat' $true; return $true }
@@ -1168,6 +1310,21 @@ function Guess-Words($text, $good) {
 }
 
 # ---- typing instead of talking ----
+# Where are you: in the pop-up, or in some other window? Looked at just before something is done to Claude's window, because the keyboard goes back there right after.
+function Note-Place { $s = $script:stage; if (-not $s) { return }; $f = [Hc]::Foreground(); if ($f -eq $s.h) { return }; $s.inBar = $f -eq [Bar]::Handle; if (-not $s.inBar -and [Hc]::Real($f)) { $s.before = $f; if ([Hc]::Idle() -lt 1500) { $s.front = $false } } }
+function Guard-On { $s = $script:stage; if ($s) { [Hc]::Guard($s.h, $(if ($s.inBar) { [Bar]::Handle } else { $s.before }), -not $s.keep, $s.above) } else { [Hc]::Guard([IntPtr](-1), [Hc]::Foreground(), $true, [IntPtr]::Zero) } }
+function Guard-Off { Start-Sleep -Milliseconds 120; [Hc]::Guard([IntPtr]::Zero, [IntPtr]::Zero, $false, [IntPtr]::Zero); Note-Place; Hold-Back }      # the last press can still bring it up a moment later
+# Claude is still busy with an answer: presses its Stop button until nothing is being written any more. Right after a message went off its button is not there yet ($wait: how long to look out for it, in ms).
+function Cut-Off($h, $wait) {
+  $c = [Diagnostics.Stopwatch]::StartNew(); $at = -9999; $did = 0; $seen = $false
+  while ($c.ElapsedMilliseconds -lt 9000) {
+    $x = $null; $live = $true; try { $x = Pick @(Buttons $h) @('^stop( response| generating| answering| claude)?$') $null; $live = $x -or (Read-Chat $h).streaming } catch { }
+    if ($live) { $seen = $true } elseif ($seen -or $c.ElapsedMilliseconds -ge $wait) { if ($did) { Say 'note' ('answer cut off after ' + $c.ElapsedMilliseconds + ' ms, Stop pressed ' + $did + ' times') }; return $true }
+    if ($x -and $x.On -and $c.ElapsedMilliseconds - $at -gt 1500) { Note-Place; try { Press $x; $did++; $at = $c.ElapsedMilliseconds } catch { }; Hold-Back }
+    if (Quit) { return $false }; Start-Sleep -Milliseconds 60; Hold-Back
+  }
+  Say 'note' ('the answer did not stop; Stop pressed ' + $did + ' times; buttons: ' + (Names @(Buttons $h))); return $false
+}
 function Begin-Typing($mode, $view, $skipFull) {
   if ($skipFull) { $f = [Hc]::FullScreen(); if ($f) { Say 'skip' $f.Trim(); return } }
   Say 'go' ''; $before = [Hc]::Foreground()
@@ -1178,7 +1335,7 @@ function Begin-Typing($mode, $view, $skipFull) {
   }
   [Bar]::Show(); [Bar]::State('type'); Start-Sleep -Milliseconds 160; [void][Hc]::Front([Bar]::Handle)
   $script:talk = @{ h = [IntPtr]::Zero; view = 'bar'; typed = $true; before = $before; mode = $mode; at = (Now); sent = 0; busy = $false; key = ''; reply = ''; said = ''; oldKey = ''; oldReply = ''; ask = $false; miss = 0; streamed = 0; saidAt = 0; left = 0; kept = $false; keptAt = 0; limAt = 0; lim0 = $false }
-  Say 'typing' ''
+  [Bar]::Home = $before; Say 'typing' ''
 }
 function Send-Typed($text) {
   $t = $script:talk; $order = $(if ($text.Length -le 60) { Order-In $text } else { '' })
@@ -1186,40 +1343,43 @@ function Send-Typed($text) {
   if ($order -eq 'back') { Settle-Owed; $script:owe = $null; if ($t.sent -and -not $t.kept) { $t.kept = Keep-Chat $t.h 1500; $script:owe = $null }; $to = $(if ($t.mode -eq 'new' -and -not $t.sent) { $script:lastChat } else { Chat-Before $script:lastChat }); if ($to) { Use-Chat $to; $t.kept = $true; $t.mode = 'current'; $t.busy = $false; $t.at = Now; [Bar]::You('', $false); [Bar]::Claude('You are back in your last chat.'); [Bar]::State('done'); return } }
   if ($order -eq 'end' -or ($order -eq 'bye' -and $text -match 'bye|that.?s all')) { End-Talk 'you ended the conversation'; return }
   if (Asks-Left $text (-not $t.sent)) { $t.busy = $false; $t.at = Now; [Bar]::Hint('Type here to keep going'); [Bar]::Claude($script:leftText); [Bar]::State('done'); Say 'left' 'type'; return }
-  $t.said = $text; $why = 'no window'; $opened = -not (Claude-Main); $h = Find-Claude $t.mode; $script:lost = $false
+  $t.said = $text; $why = 'no window'; $opened = -not (Claude-Main); if ($opened) { Guard-On }; $h = Find-Claude $t.mode; $script:lost = $false
   if (Quit) { Let-Go $h; End-Talk 'closed'; return }
   if ($h) {
     $t.h = $h; [Hc]::WakeAccessibility($h); $b = @(); try { $b = @(Buttons $h $isPressable) } catch { }
-    if (Voice-On $b) { $script:wasAway = $false; Uncover-All; [Bar]::Claude('You are in a voice chat with Claude. Press Stop there first, then send this again.'); [Bar]::State('done'); $t.at = Now; Say 'note' 'typed during a voice chat'; return }
+    if (Voice-On $b) { $script:wasAway = $false; Uncover-All; [Bar]::Claude('You are in a voice chat with Claude. Press Stop there first, then send this again.'); [Bar]::State('done'); [Bar]::GiveBack($text); $t.at = Now; Say 'note' 'typed during a voice chat'; return }
     if ($t.sent -and $script:stage -and $script:stage.before -ne [Bar]::Handle -and [Hc]::Shown($script:stage.before)) { $t.before = $script:stage.before }      # you moved to another window since the first message
     $mineInFront = $t.before -eq $h -or $t.before -eq [IntPtr]::Zero -or -not [Hc]::Shown($t.before)
     Stage-On $h $t.before $opened; if ($t.before -eq $h) { $stage.front = $true }
-    $stage.before = $(if ($mineInFront) { [Bar]::Handle } else { $t.before }); if ([Hc]::Foreground() -ne $stage.before) { [void][Hc]::Back($stage.before, $h) }; $stage.held = [Hc]::Foreground() -eq $h; $stage.inBar = $mineInFront
+    $stage.before = $(if ($mineInFront) { [Bar]::Handle } else { $t.before }); $f = [Hc]::Foreground(); $stage.inBar = Ours $f $h      # you go on typing in the pop-up, or you have gone to another window: either way the keyboard stays there
+    if (-not $stage.inBar) { Note-Place } elseif ($f -ne [Bar]::Handle) { [void][Hc]::Front([Bar]::Handle) }; $stage.held = [Hc]::Foreground() -eq $h; Guard-On
     $why = 'no chat to send to'; $ready = $false
     if ($t.sent -and -not $t.kept) { $t.kept = Keep-Chat $h 3000 }                       # the next message belongs in this same chat
-    if ($t.mode -ne 'new' -or $t.sent) { $ready = Go-Chat $h }
+    if ($t.sent -and (-not $t.kept -or (Page-Url $h) -eq $script:lastChat)) { $ready = -not (Quit) }      # it is the page Claude shows. Not a chat yet? Then it is all the more the right one
+    elseif ($t.mode -ne 'new' -or $t.sent) { $ready = Go-Chat $h }
     if (-not $ready -and -not (Quit)) { $ready = Go-New $h $b }
     if (Quit) { End-Talk 'closed'; return }
-    if ($ready -and $t.mode -ne 'new') { # cut off in the middle of an answer? Stop that one first, so this one can go
-      for ($i = 0; $i -lt 60; $i++) { $b = @(); try { if (-not (Read-Chat $h).streaming) { break }; $b = @(Buttons $h) } catch { }; if ($i % 12 -eq 0) { $x = Pick $b @('^stop( response| generating| claude)?$') $null; if ($x) { try { Press $x } catch { } } }; if (Quit) { break }; Hold-Back; Start-Sleep -Milliseconds 150 }
+    if ($ready -and ($t.mode -ne 'new' -or $t.sent)) { # in the middle of an answer, or before its first word? Stop that one first, so this one can go
+      [void](Cut-Off $h $(if ($t.busy -and -not $t.reply) { 1500 } else { 0 })); if (Quit) { End-Talk 'closed'; return }
     }
     if ($ready) {
       $t.lim0 = [bool](Limit-Seen $h); $page = Page-Url $h; $old = Read-Chat $h; $t.oldKey = $old.saidKey; $t.oldReply = $old.reply; $want = Squash $text; $had = Box-Words $h
       foreach ($way in 'quiet', 'typing') {
         if ($way -eq 'quiet') { if (-not (Fill-Box $h $text)) { continue } }
         else {
-          [void](Fill-Box $h ''); $why = 'could not reach the message box'; if (-not [Hc]::Front($h)) { continue }
+          Guard-Off; [void](Fill-Box $h ''); $why = 'could not reach the message box'; if (-not [Hc]::Front($h)) { continue }
           Focus-Box $h; Start-Sleep -Milliseconds 200; $why = 'typing was interrupted'; if (-not [Hc]::TypeText($h, $text)) { Hold-Back; continue }
         }
         $why = "no send button ($way)"
         for ($i = 0; $i -lt 14; $i++) {
           if (Quit) { [void](Fill-Box $h $had); Hold-Back; End-Talk 'closed'; return }
           Start-Sleep -Milliseconds 110; $has = Squash (Box-Words $h)
-          if ($has -and $has -ne $want) { $why = "the box held something else too ($way)"; continue }   # an old draft, perhaps: never send that along
-          if ($has -and (Page-Url $h) -eq $page) {
+          if ($has -and $has -ne $want) { $why = "the box held something else too ($way)"; if ($i % 4 -eq 3) { Note-Place; [void](Fill-Box $h $text); Hold-Back }; continue }   # an old draft, perhaps, or a key that landed there: never send that along
+          $u = Page-Url $h; if ($t.sent -and (Is-New $page) -and (Is-Chat $u)) { $page = $u }      # the first message has just made it a chat
+          if ($has -and $u -eq $page) {
             $go = Pick @(Buttons $h) @('^send( message)?$') $null
             if ($go -and $go.On) {
-              Press $go; $t.key = ''; $t.reply = ''; $t.busy = $true; $t.at = $t.sent = $t.saidAt = Now; $t.streamed = 0; Say 'sent' $way; $t.kept = $false; if ($script:lost) { $script:lost = $false; [Bar]::Hint('I could not open your last chat, so this is a new one') }
+              Note-Place; Press $go; $t.key = ''; $t.reply = ''; $t.busy = $true; $t.at = $t.sent = $t.saidAt = Now; $t.streamed = 0; Say 'sent' $way; $t.kept = $false; if ($script:lost) { $script:lost = $false; [Bar]::Hint('I could not open your last chat, so this is a new one') }
               if ($way -eq 'typing') { Start-Sleep -Milliseconds 200 }; Hold-Back; return
             }
           }
@@ -1232,7 +1392,7 @@ function Send-Typed($text) {
   $names = ''; $page = ''; $in = $false
   if ($h) { $page = (Page-Url $h) -replace '[0-9a-f-]{16,}', '(id)'; $in = (Squash (Box-Words $h)) -eq (Squash $text); try { $names = Names @(Buttons $h $isPressable) } catch { } }
   Say 'nosend' ("$why; box found: $([bool]$(if ($h) { Find-Box $h })); page: $page; words in box: $in; buttons: $names")
-  $t.busy = $false; $t.at = Now; [Bar]::Claude('That did not send. Press the arrow to open Claude, or type it again.'); [Bar]::State('done')   # stays in the pop-up
+  $t.busy = $false; $t.at = Now; [Bar]::Claude('That did not send. Press Enter to try again, or the arrow to open Claude.'); [Bar]::State('done'); [Bar]::GiveBack($text)   # stays in the pop-up
 }
 # Nothing on the way from Claude, and no key pressed for a while: the pop-up closes, empty or with half a sentence in it. The line runs out over the last part.
 $typeWait = 15000      # the app's setting; 0: it never closes by itself
@@ -1241,11 +1401,21 @@ function Idle-Typing($t) {
   $idle = [Math]::Min([double][Bar]::SinceKey, (Now) - $t.at); $from = [Math]::Min(12000, $typeWait * .4); [Bar]::Left($(if ($idle -gt $from) { 1 - ($idle - $from) / ($typeWait - $from) } else { -1 }))
   if ($idle -gt $typeWait) { End-Talk 'nothing typed for a while'; return $true }; return $false
 }
+# The round stop button: Claude stops, what came so far stays to be read, and you can type on.
+function Stop-Here($t) {
+  Guard-On; try { $ok = Cut-Off $t.h $(if ($t.reply) { 0 } else { 2500 }) } finally { Guard-Off }; if (Quit) { return }
+  if (-not $ok) { [Bar]::State($(if ($t.reply) { 'answer' } else { 'think' })); return }
+  try { $r = Read-Chat $t.h; if ($r.reply -and ($r.saidKey -ne $t.oldKey -or $r.reply -ne $t.oldReply)) { $t.reply = $r.reply; [Bar]::Claude($r.reply) } } catch { }
+  $t.busy = $false; $t.at = Now; [Bar]::Hint('Stopped'); [Bar]::State('done'); [void](Remember $t.h); if ($t.reply) { Log-Talk }
+}
+function Take-Along($half) { $w = Claude-Main; if ($w -and -not (Box-Words $w.Handle)) { [void](Fill-Box $w.Handle $half); Focus-Box $w.Handle } }      # you open Claude with half a message in the pop-up: it goes along into Claude's own box
 function Follow-Typed {
   $t = $script:talk; $click = [Bar]::TakeClick(); $now = Now
   if ($click -eq 'stop') { End-Talk 'closed'; return }
-  if ($click -eq 'open') { $h = $t.h; $script:talk = $null; if ($t.sent -and -not $t.kept) { $script:watch = @{ h = $h; until = (Now) + 20000; next = Now } }; [Bar]::Hide(); Say 'ended' 'opened in full'; if ($script:stage) { Stage-Off $true } elseif ($h -ne [IntPtr]::Zero) { [void][Hc]::Front($h) } else { Begin-Typing $t.mode 'full' $false }; return }
-  $text = [Bar]::TakeText(); if ($text) { Send-Typed $text; return }
+  [Bar]::Home = $(if (-not $script:stage) { $t.before } elseif ($script:stage.front) { [IntPtr]::Zero } else { $script:stage.before })
+  if ($click -eq 'open') { $half = [Bar]::Written.Trim(); $h = $t.h; $script:talk = $null; if ($t.sent -and -not $t.kept) { $script:watch = @{ h = $h; until = (Now) + 20000; next = Now } }; [Bar]::Hide(); Say 'ended' 'opened in full'; if ($script:stage) { Stage-Off $true } elseif ($h -ne [IntPtr]::Zero) { [void][Hc]::Front($h) } else { Begin-Typing $t.mode 'full' $false }; if ($half) { Take-Along $half }; return }
+  if ($click -eq 'halt' -and $t.sent -and $t.busy) { Stop-Here $t; return }
+  $text = [Bar]::TakeText(); if ($text) { if ($t.busy -and $t.reply) { Log-Talk }; try { Send-Typed $text } finally { Guard-Off }; return }
   if ($t.h -eq [IntPtr]::Zero -or -not $t.sent) { if ($script:stage) { Mind-Front $t.at }; [void](Idle-Typing $t); return }
   Mind-Front $t.sent
   if (Left-It $t) { if ((Now) - $t.left -gt 4000 -and -not [Bar]::Draft) { End-Talk 'you went to another chat in Claude' }; return }
@@ -1258,15 +1428,17 @@ function Follow-Typed {
     # the answer from before still shows until the new message lands: do not mistake it for this one
     if (-not $t.reply -and $r.saidKey -eq $t.oldKey -and $r.reply -eq $t.oldReply -and $t.oldReply) { if ($now - $t.sent -gt 120000) { $t.busy = $false; $t.at = $now }; return }
     if ($r.reply -and $r.reply -ne $t.reply) { $t.reply = $r.reply; $t.at = $now; [Bar]::Claude($r.reply); if (-not $t.ask) { [Bar]::State('answer') } }
-    elseif ($t.reply -and -not $r.streaming -and $now - $t.at -gt 1200) { $t.busy = $false; $t.at = $now; [Bar]::FromStart(); [Bar]::Hint('Type here to keep going'); [Bar]::State('done'); if (-not $t.kept -or (Page-Url $t.h) -eq $script:lastChat) { [void](Remember $t.h) }; Log-Talk }
+    elseif ($t.reply -and -not $r.streaming -and $now - $t.at -gt 1200) { $t.busy = $false; $t.at = $now; [Bar]::FromStart(); [Bar]::State('done'); if (-not $t.kept -or (Page-Url $t.h) -eq $script:lastChat) { [void](Remember $t.h) }; Log-Talk }
     elseif (-not $t.reply -and $now - $t.sent -gt 180000) { $t.busy = $false; $t.at = $now }
     return
   }
   if ($t.ask) { return }
   # half a reply: it waits for you, but not for ever
-  if ([Bar]::Draft) { [void](Idle-Typing $t); return }; $k = [Bar]::SinceKey; if ($k -lt $now - $t.at) { $t.at = $now - $k }
+  $k = [Bar]::SinceKey; if ([Bar]::Draft -and $k -lt $now - $t.at) { [void](Idle-Typing $t); return }; if ($k -lt $now - $t.at) { $t.at = $now - $k }
   # time to read it, then it goes away; the mouse on it keeps it there
-  if (-not $typeWait) { [Bar]::Left(-1); return }; $limit = [Math]::Min(75000, $typeWait + $t.reply.Length * 45); $idle = $now - $t.at; [Bar]::Left($(if ($idle -gt 1500) { 1 - $idle / $limit } else { -1 }))
+  if (-not $typeWait) { [Bar]::Left(-1); return }; $limit = [Math]::Min(75000, $typeWait + $t.reply.Length * 45)
+  if ([Bar]::Under) { $t.at = [Math]::Max($t.at, $now - $limit + $typeWait) }      # you are reading, or about to type: it does not close under the mouse, and not right after it either
+  $idle = $now - $t.at; [Bar]::Left($(if ($idle -gt 1500) { 1 - $idle / $limit } else { -1 }))
   if ($idle -gt $limit) { End-Talk 'nothing going on' }
 }
 
@@ -1322,7 +1494,7 @@ function Obey($line) {
   $a = $line.Trim().Split(' '); $script:starting = $false
   switch ($a[0]) {
     'wake' { # wake <new|current> <skipfull|no> <bar|quiet|full> <type|talk> <pad>
-      $script:lastWake = $a; $script:lone = 0; $script:only = 0
+      $script:lastWake = $a; $script:lone = 0; $script:only = 0; $script:needs = $null
       if ($script:talk) { $b4 = $script:talk.before; $own = $script:talk.h; End-Talk 'cut off' $true; if ($b4 -and $b4 -ne $own -and $b4 -ne [Bar]::Handle -and [Hc]::Shown($b4)) { [void][Hc]::Front($b4) } }
       if ($a[4] -eq 'type') { Begin-Typing $a[1] $a[3] ($a[2] -eq 'skipfull') }
       else { $pad = 700; if ($a.Count -gt 5) { $pad = [Math]::Max(200, [Math]::Min(2000, [int]$a[5])) }; Begin-Voice $a[1] $a[3] ($a[2] -eq 'skipfull') $pad }
@@ -1376,10 +1548,10 @@ while (-not [Hc]::Closed) {
     if ($talk) { if ($talk.typed) { Follow-Typed } else { Follow-Voice } }
     else {
       if ($stage) { Stage-Off $false }
-      $k = [Bar]::TakeClick(); if ($k -eq 'open' -and $lastChat) { [Bar]::Hide(); $h = Find-Claude 'full'; if ($h) { [void][Hc]::Front($h); if ((Page-Url $h) -ne $lastChat) { Open-Link $lastChat } } }
+      $k = [Bar]::TakeClick(); if ($k -eq 'open' -and $needs) { [Bar]::Hide(); [void][Hc]::Front($needs); $needs = $null } elseif ($k -eq 'open' -and $lastChat) { [Bar]::Hide(); $h = Find-Claude 'full'; if ($h) { [void][Hc]::Front($h); if ((Page-Url $h) -ne $lastChat) { Open-Link $lastChat } } }
       if ($watch) { $n = Now; if ($n - $watch.until -gt 0 -or -not [Hc]::Alive($watch.h)) { $watch = $null } elseif ($n - $watch.next -gt 0) { $watch.next = $n + 2500
           try { if ((Is-Chat (Page-Url $watch.h)) -and (Read-Chat $watch.h).how -in 1, 2, 3) { [void](Remember $watch.h); $watch = $null } } catch { } } }
-      if ($lone -and (Now) - $lone -gt 0) { $lone = 0; [Bar]::Hide() }
+      if ($lone -and (Now) - $lone -gt 0) { $lone = 0; $needs = $null; [Bar]::Hide() }
       if ($only -and (Now) - $only -gt 0) { $only = 0; Say 'ended' 'nothing asked' }
     }
     if ($anew) { $how, $view = $anew; $anew = $null; $w = $lastWake; Begin-Voice $how $view $false $(if ($w.Count -gt 5) { [int]$w[5] } else { 700 }); if ($talk) { [Bar]::You('', $false); [Bar]::Hint($(if ($how -eq 'new') { 'New chat. Go ahead' } else { 'Back in your last chat. Go ahead' })) } }
