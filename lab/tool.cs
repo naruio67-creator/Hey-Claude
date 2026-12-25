@@ -127,6 +127,7 @@ static class Tool {
       case "fronts": { for (int i = 0; i < 60 && fronting; i++) Thread.Sleep(25); return fronts; }
       case "poke": { IntPtr h = Win(a[1]); ShowWindow(h, 5); INPUT[] none = new INPUT[1]; SendInput(1, none, 40); bool ok = SetForegroundWindow(h); return "shown, SetForegroundWindow said " + ok + ", the front is then " + (GetForegroundWindow() == h ? "that window" : "another one"); }
       case "aside": ShowWindow(Win(a[1]), 7); return "ok";
+      case "max": ShowWindow(Win(a[1]), 3); return "ok";
       case "under": { IntPtr h = Win(a[1]); SetWindowPos(h, Win(a[2]), 0, 0, 0, 0, 0x13); return "ok"; }      // a goes right below b
       case "fonts": { string r = ""; foreach (string n in rest.Split(',')) using (Font f = new Font(n, 17, FontStyle.Regular, GraphicsUnit.Pixel)) r += n + (f.Name == n ? ": yes  " : ": no  "); return r; }
       case "colours": { // the two main colours in a part of the screen, the most common one and the one that stands out most from it, and how well they can be told apart (1 to 21, 4.5 is enough for text)

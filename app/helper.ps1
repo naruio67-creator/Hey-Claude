@@ -1330,7 +1330,7 @@ foreach ($o in $left) {
     [Hc]::WakeAccessibility($o.Handle); if (Voice-On @(Buttons $o.Handle)) { [void](Hang-Up $o.Handle) }; Stage-Off $false; Say 'note' 'put a hidden Claude window back'
   } catch { }
 }
-$stage = $null; Uncover-All
+$stage = $null; $cover = ''; Uncover-All
 while (-not [Hc]::Closed) {
   $line = [Hc]::Next($(if ($talk) { if ($talk.typed -and -not $talk.sent) { 60 } else { 150 } } elseif ([Bar]::Showing) { 150 } else { 700 }))
   try {
@@ -1346,10 +1346,11 @@ while (-not [Hc]::Closed) {
     }
     if ($anew) { $how, $view = $anew; $anew = $null; $w = $lastWake; Begin-Voice $how $view $false $(if ($w.Count -gt 5) { [int]$w[5] } else { 700 }); if ($talk) { [Bar]::You('', $false); [Bar]::Hint($(if ($how -eq 'new') { 'New chat. Go ahead' } else { 'Back in your last chat. Go ahead' })) } }
     $m = [Bar]::TakeMove(); if ($m) { Say 'moved' $m }
-    foreach ($o in [Hc]::Windows()) { if (-not $talk -and -not $stage -and [Hc]::Veiled($o.Handle)) { Let-Go $o.Handle }
-      if ($o.Visible -and $o.Title -match $ownName) { $gone = [bool]($trayOnly -and $o.Iconic)
+    $cv = ''; foreach ($o in [Hc]::Windows()) { if (-not $talk -and -not $stage -and [Hc]::Veiled($o.Handle)) { Let-Go $o.Handle }
+      if ($o.Visible -and $o.Title -match $ownName) { $gone = [bool]($trayOnly -and $o.Iconic); if (-not $o.Iconic) { if ([Hc]::InView($o.Handle) -gt 0) { $cv = 'no' } elseif (-not $cv) { $cv = 'yes' } }
       try { [Hc]::TaskbarButton($o.Handle, -not $gone); if ($gone -ne $wasGone) { $wasGone = $gone; Say 'note' $(if ($gone) { 'taskbar button removed' } else { 'taskbar button back' }) } }
       catch { if (-not $tabFail) { $tabFail = $true; Say 'taskbar' $_.Exception.Message } } } }
+    if ($cv -and $cv -ne $cover) { $cover = $cv; Say 'covered' $cv }      # another window lies right over the app's: then it need not draw its waves
   } catch { Say 'error' ($_.Exception.Message + ' at line ' + $_.InvocationInfo.ScriptLineNumber); if ($talk) { try { End-Talk 'error' } catch { $talk = $null } }; try { Uncover-All } catch { } }
 }
 # the app is closing: hang up and put everything back first

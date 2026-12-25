@@ -141,6 +141,7 @@ const answer = (tag, text, ready) => {
   if (tag === 'title') { set.chatName = text.slice(0, 200); keep(); return; }
   if (tag === 'talk') { addAnswer(text); return; }
   if (tag === 'cl') { window.waves?.claude(Math.min(1, parseFloat(text) * 2.2 || 0)); return; }   // how loud Claude is right now, for the waves
+  if (tag === 'covered') { window.waves?.covered(/yes/.test(text)); return; }   // another window lies right over this one
   if (!/^(go|said|turn)$/.test(tag)) note(tag + (text ? ': ' + text : ''));
   if (tag === 'ready') { sinceSignIn = parseInt(text, 10); ready.ok(); order('tray ' + (set.tray ? 'on' : 'off')).catch(() => {}); tell(look()); tell('hang ' + set.hang); tell('idle ' + set.idle); tellOwn(); tell('seen ' + (document.hidden ? 'off' : 'on')); if (ears) tell('ears on'); for (const u of new Set(recent.map(r => r.u))) if (u) tell('knows ' + u); tell('spot ' + (set.spot || 'none')); if (set.chat) tell('chat ' + set.chat + (/^[\x20-\x7e]+$/.test(set.chatName || '') ? ' ' + set.chatName : '')); return; }
   if (tag === 'moved') { set.spot = text; keep(); return; }
@@ -364,7 +365,7 @@ for (const f of document.querySelectorAll('.say')) f.onsubmit = async e => {
   let no = KINDS.some(q => set.own[q].some(o => plainly(o) === p)) ? 'twice' : set.own[k].length >= MOST ? 'full' : p.split(' ').length > (k === 'open' ? 6 : 8) ? 'long' : k !== 'open' && p.length < 2 ? 'short' : '';
   if (!no && k === 'open') { b.disabled = true; no = await canOpen(p); b.disabled = false; if (no === 'ok') no = ''; }
   if (no) { why.textContent = WHY[no] || WHY.short; return i.focus(); }
-  set.own[k].push(text); keep(); i.value = ''; paintOwn(); k === 'open' ? openOwn() : tellOwn(); i.focus();
+  set.own[k].push(text); keep(); i.value = ''; paintOwn(); k === 'open' ? openOwn() : tellOwn(); if (k === 'open' && !p.includes(' ')) why.textContent = 'Added. One word alone can go off when somebody just says it, two are safer.'; i.focus();
 };
 paintOwn();
 

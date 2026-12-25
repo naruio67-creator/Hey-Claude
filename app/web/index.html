@@ -95,7 +95,7 @@ select option{background:var(--card);color:var(--ink)}
 #home>*{width:100%;flex:none}
 #phrase{position:absolute;width:1px!important;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #power{width:var(--big)!important;height:var(--big);margin:9px 0 2px;border-radius:50%;background:var(--card);display:grid;place-items:center;position:relative;transition:background .25s,transform .1s}
-#power::before{content:"";position:absolute;inset:-10px;border-radius:50%;border:2px solid var(--line);transition:border-color .25s,transform .12s;transform:scale(calc(1 + var(--v,0)*.07))}
+#power::before{content:"";position:absolute;inset:-10px;border-radius:50%;border:2px solid var(--line);transition:border-color .25s,transform .12s;transform:scale(calc(1 + var(--w)*.085))}
 #power:active{transform:scale(.97)}
 #power:disabled{opacity:.6;cursor:default}
 #power:focus-visible{outline-offset:14px}
@@ -104,15 +104,18 @@ select option{background:var(--card);color:var(--ink)}
 .heard #power::before{border-color:var(--acc)}
 .bad #power::before{border-color:var(--dusk);border-style:dashed}
 #power span{display:flex;align-items:center;gap:calc(var(--big)*.055);height:calc(var(--big)*.5)}
-#power i{display:block;width:calc(var(--big)*.1);border-radius:99px;background:var(--dusk);transition:height .12s;height:calc(var(--big)*(.35 + var(--v,0)*.12))}
-#power i:nth-child(2){height:calc(var(--big)*(.12 + var(--v,0)*.27))}
+#power i{display:block;width:calc(var(--big)*.1);border-radius:99px;background:var(--dusk);transition:height .12s;height:calc(var(--big)*(.35 + var(--w)*.145))}
+#power i:nth-child(2){height:calc(var(--big)*(.12 + var(--w)*.325))}
 .live #power i{background:var(--deep)}
 /* the sound waves: over the button's colour, under its bars and under all words; they never catch a click */
 #screens{overflow-x:hidden}
-#ripples{position:absolute;pointer-events:none;max-width:none}
+#ripples{position:absolute;pointer-events:none;max-width:none;transition:opacity .25s}
+.bad #ripples{opacity:0}
 #power span{position:relative}
+#power span,#power::before{--w:max(0,var(--v,0) - .17)}   /* how high the bars are; the hum of a quiet room (up to .17) does not move them. With the waves on, waves.js says it for every picture */
+:root:is([data-waves=around],[data-waves=across],[data-waves=both]) #power i{transition:none}
 #home>:not(#power,#phrase){position:relative;z-index:1}
-:root:not(.bad):is([data-waves=around],[data-waves=both]) #power::before{opacity:0}
+:root:not(.bad):is([data-waves=around],[data-waves=both]) #power::before{opacity:0;transform:none}
 .stack .pick{margin-top:10px;background:var(--ground)}
 .stack .pick label{display:grid;justify-content:stretch}
 #state{font-size:32px;line-height:1.2;text-wrap:balance}
