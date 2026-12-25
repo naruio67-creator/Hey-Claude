@@ -658,7 +658,6 @@ function Fill-Box($handle, $text) { # puts the words in without needing the keyb
   try { if (-not $e.TryGetCurrentPattern($VP, [ref]$p) -or $p.Current.IsReadOnly) { return $false }; $p.SetValue($text); return $true } catch { return $false }
 }
 function Focus-Box($handle) { $e = Find-Box $handle; if ($e) { try { $e.SetFocus() } catch { } } }
-function Focus-Sure($handle) { $e = Find-Box $handle; if (-not $e) { return }; try { $e.SetFocus() } catch { }; Start-Sleep -Milliseconds 130 }      # Windows says at once that the box has the keyboard, but a key pressed in the first tenth of a second is lost
 function Squash($t) { ([string]$t) -replace '\s+', '' }
 
 # ---- the stage: Claude's window while the pop-up works. Out of sight meanwhile, and put back the way it was after ----
@@ -833,8 +832,8 @@ function Pass-On($h, $text) {
       if ($has -ne $want) { continue }
       $go = $null; try { $go = Pick @(Buttons $h) @('^send( message)?$') $null } catch { }
       if ($go -and $go.On -and $way -ne 'the button') { Press $go; $way = 'the button'; $sentAt = $n }
-      elseif ($n -gt 220 -and $enter -lt 4) { # in voice mode Stop sits where the send button would be: then Enter sends it, for which Claude needs the keyboard for a moment
-        if ([Hc]::Front($h)) { Focus-Sure $h; if ([Hc]::PressKey($h, 0x0D)) { $enter++; $way = 'Enter'; $sentAt = $c.ElapsedMilliseconds } }; Hold-Back
+      elseif ($n -gt 180 -and $enter -lt 2) { # in voice mode Stop sits where the send button would be: then Enter sends it, for which Claude needs the keyboard for a moment. The first press after coming to the front often goes nowhere, so look and press again while it is still there
+        $enter++; if ([Hc]::Front($h)) { for ($k = 0; $k -lt 4; $k++) { Focus-Box $h; Start-Sleep -Milliseconds 70; if (-not [Hc]::PressKey($h, 0x0D)) { break }; $way = 'Enter'; $sentAt = $c.ElapsedMilliseconds; Start-Sleep -Milliseconds 90; if ((Squash (Box-Words $h)) -ne $want) { break } } }; Hold-Back
       }
     }
     [void](Fill-Box $h ''); Say 'note' ('passing it on did not work' + $(if ($way) { ' with ' + $way }) + '; buttons: ' + (Names @(Buttons $h)))
