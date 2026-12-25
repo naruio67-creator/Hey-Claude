@@ -66,7 +66,7 @@ public static class Hc {
   // Is a "Hey Claude" waiting, or is the app closing? The sound level comes in all the time and does not count.
   public static bool Urgent { get { lock (lines) { if (closed) return true; foreach (string l in lines) if (l.StartsWith("wake")) return true; return false; } } }
   public static void Listen() {
-    System.Threading.Thread t = new System.Threading.Thread(delegate() { for (;;) { string l = Console.In.ReadLine(); lock (lines) { if (l == null) closed = true; else if (l.StartsWith("words ")) { words = l.Substring(6).Trim(); wordsAt = Environment.TickCount; wordsNew = true; wordsGood = false; } else if (l.StartsWith("words= ")) { words = l.Substring(7).Trim(); wordsNew = wordsGood = true; } else { if (l.StartsWith("wake")) { words = ""; wordsNew = wordsGood = false; } lines.Enqueue(l); } System.Threading.Monitor.PulseAll(lines); } if (l == null) return; } });
+    System.Threading.Thread t = new System.Threading.Thread(delegate() { for (;;) { string l = Console.In.ReadLine(); lock (lines) { if (l == null) closed = true; else if (l.StartsWith("words ")) { words = l.Substring(6).Trim(); wordsAt = Environment.TickCount; wordsNew = true; wordsGood = false; } else if (l.StartsWith("words= ")) { words = l.Substring(7).Trim(); wordsNew = wordsGood = true; } else { if (l.StartsWith("wake") || l.StartsWith("only")) { words = ""; wordsNew = wordsGood = false; } lines.Enqueue(l); } System.Threading.Monitor.PulseAll(lines); } if (l == null) return; } });
     t.IsBackground = true; t.Start();
   }
   // What the app itself made of your words since "Hey Claude", or since Claude's last answer. Kept apart from the orders, so nothing you say while Claude gets ready is lost.
@@ -618,7 +618,7 @@ public static class Bar {
       }
       lock (gate) clicked = state == "place" ? "" : open.Contains(e.Location) || state == "ask" ? "open" : "";
     }
-    protected override void OnMouseWheel(MouseEventArgs e) { lock (gate) { int s = (fromStart ? scroll : more - scroll) + (e.Delta > 0 ? -2 : 2); fromStart = s < more; scroll = fromStart ? Math.Max(0, s) : 0; } }      // scrolled up, it stays at that line while the answer grows; at the end it follows again
+    protected override void OnMouseWheel(MouseEventArgs e) { if (more > 0) lock (gate) { int s = (fromStart ? scroll : more - scroll) + (e.Delta > 0 ? -2 : 2); fromStart = s < more; scroll = fromStart ? Math.Max(0, s) : 0; } }      // scrolled up, it stays at that line while the answer grows; at the end it follows again
     Size last;
     void Step() {
       View v = new View(); bool w; float l; bool hand, top; int sx, sy; float grow; lock (gate) { v.You = you; v.Claude = claude; v.State = state; v.Guess = guess; v.Hint = hint; v.Left = left; v.Scroll = scroll; v.FromStart = fromStart; v.Box = box; v.Text = text; v.Pos = pos; v.Mark = mark; v.Held = haltAt != 0 && Environment.TickCount - haltAt < 4000; w = want; l = state == "answer" ? Math.Min(1, Sound.Now * 2.2f) : level; hand = placedByHand; top = fromTop; sx = spotX; sy = spotY; grow = big; }
@@ -846,10 +846,10 @@ function Mind-Front($since) {
 }
 
 # ---- moving around in Claude ----
-function Quit { [Bar]::Cancelled -or $script:asked -or ($script:leftText -and -not $script:talk -and (Asked-Already)) }
-$looked = ''; function Asked-Already { # the question about how much is left, while Claude is still getting ready
+function Quit { [Bar]::Cancelled -or $script:asked -or ($script:starting -and $script:leftText -and (Asked-Already)) }
+$looked = ''; $askedIn = 'bar'; $starting = $false; function Asked-Already { # the question about how much is left, while Claude is still getting ready
   if (-not [Hc]::Words -or [Hc]::WordsAgo -lt $(if ([Hc]::WordsGood) { 550 } else { 1600 })) { return $false }
-  $w = [Hc]::Words; if ($w -eq $script:looked) { return $false }; $script:looked = $w; $script:asked = Asks-Left $w $true; return $script:asked
+  $w = [Hc]::Words; if ($w -eq $script:looked) { return $false }; $script:looked = $w; $script:asked = Asks-Left $w $true; if ($script:asked) { Show-Left $script:askedIn $w }; return $script:asked
 }
 function Wait-Page($h, $test, $ms) {
   $c = [Diagnostics.Stopwatch]::StartNew()
@@ -894,7 +894,9 @@ function Find-Claude($want) {
   if ($want -and $want -notlike 'full*') { $hid = @(Claude-Windows | Where-Object { -not $_.Visible -and $_.Title -match 'Claude$' -and $_.Area -gt 90000 }) | Select-Object -First 1; if ($hid -and [Hc]::Veil($hid.Handle)) { $script:wasAway = $true } }
   try { Open-Link $go } catch { Uncover-All; return $null }; $c = [Diagnostics.Stopwatch]::StartNew()   # no Claude on this PC
   while ($c.ElapsedMilliseconds -lt 45000) { if (Quit) { # it is still coming up: wait for it, so it can be put away again before anyone sees it
-      if ($hid) { while ($c.ElapsedMilliseconds -lt 8000 -and -not [Hc]::Urgent -and -not (Claude-Main)) { Start-Sleep -Milliseconds 100 }; Start-Sleep -Milliseconds 300; Let-Go $hid.Handle }; return $null }
+      if ($hid) { while ($c.ElapsedMilliseconds -lt 8000 -and -not [Hc]::Urgent -and -not (Claude-Main)) { Start-Sleep -Milliseconds 100 }; Start-Sleep -Milliseconds 300; Let-Go $hid.Handle }
+      else { $f = [Hc]::Foreground(); while ($c.ElapsedMilliseconds -lt 15000 -and -not [Hc]::Urgent) { $w = Claude-Main; if ($w) { [Hc]::Tuck($w.Handle); if ([Hc]::Foreground() -ne $f) { [void][Hc]::Back($f, $w.Handle) }; Start-Sleep -Milliseconds 400; $w = Claude-Main; if ($w -and -not [Hc]::Iconic($w.Handle)) { [Hc]::Tuck($w.Handle) }; break }; Start-Sleep -Milliseconds 50 } }
+      return $null }
     Start-Sleep -Milliseconds 120; $w = Claude-Main; if ($w) { if ($hid -and $hid.Handle -ne $w.Handle) { [Hc]::Unveil($hid.Handle, [IntPtr]::Zero); $script:wasAway = $false }; return $w.Handle } }
   $script:wasAway = $false; Uncover-All; return $null
 }
@@ -903,9 +905,12 @@ function Find-Claude($want) {
 # Its microphone button shows right after the press, but Claude only hears you once its Stop button and "Listening" are there. Words said in between are lost, so only then is it ready.
 $unsure = 0
 function Start-Voice($h, $ms) { # presses the voice button and waits until Claude listens. Says how it went.
-  $c = [Diagnostics.Stopwatch]::StartNew(); $presses = 0; $at = 0; $b = @(); $mic = 0; $stop = 0; $listen = 0; $mute = $false; $muteAt = 0; $again = 0; $known = @{}; $hidden = 0; $late = $(if ($script:unsure) { 1500 } else { 3500 }); [Sound]::Follow(@(Claude-Ids)); [Sound]::Mark()
+  $c = [Diagnostics.Stopwatch]::StartNew(); $presses = 0; $at = 0; $b = @(); $mic = 0; $stop = 0; $listen = 0; $mute = $false; $muteAt = 0; $again = 0; $known = @{}; $menu = $false; $hidden = 0; $late = $(if ($script:unsure) { 1500 } else { 3500 }); [Sound]::Follow(@(Claude-Ids)); [Sound]::Mark()
   while ($c.ElapsedMilliseconds -lt $ms) {
-    Hold-Back; if (Quit) { return @{ how = 'quit'; names = ''; mute = $mute } }
+    Hold-Back; if (Quit) { # pressed, but not showing yet? It is about to come on: wait for that, so that it can be hung up. Otherwise Claude's microphone stays on out of sight
+      if ($presses -and -not $mic) { for ($i = 0; $i -lt 28; $i++) { Hold-Back; try { if (Voice-On @(Buttons $h)) { break } } catch { }; Start-Sleep -Milliseconds 100 } }
+      return @{ how = 'quit'; names = ''; mute = $mute }
+    }
     try { $b = @(Buttons $h $isPressable) } catch { Start-Sleep -Milliseconds 200; continue }
     if (Voice-On $b) {
       $n = $c.ElapsedMilliseconds; if (-not $mic) { $mic = $n }
@@ -924,8 +929,8 @@ function Start-Voice($h, $ms) { # presses the voice button and waits until Claud
       Start-Sleep -Milliseconds 40; continue
     }
     $v = Pick $b $voiceNames $never; if ($v -and $mic) { Say 'note' ('voice mode went off again after ' + ($c.ElapsedMilliseconds - $mic) + ' ms, so once more'); $mic = 0; $stop = 0; $listen = 0; $mute = $false; $at = -3000 }      # the page changed under it, for example
-    if (-not $presses) { foreach ($x in $b) { $known[$x.Name] = 1 } }
-    elseif (-not $v -and $b.Count -and $known.Count -and -not (Pick $b $sideNames $null) -and $b.Count -lt $known.Count) { # neither its own buttons nor the voice button are left: something lies over them
+    if (-not $presses) { $known = @{}; foreach ($x in $b) { $known[$x.Name] = 1 }; $menu = [bool](Pick $b $sideNames $null) }
+    elseif (-not $v -and $menu -and $b.Count -and -not (Pick $b $sideNames $null) -and $b.Count -lt $known.Count) { # neither its own buttons nor the voice button are left: something lies over them
       $n = $c.ElapsedMilliseconds; if (-not $hidden) { $hidden = $n } elseif ($n - $hidden -gt 1300) { return @{ how = 'asks'; mute = $mute; names = ((@($b | ForEach-Object { $_.Name } | Where-Object { $_ -and $_.Length -le 24 -and -not $known.ContainsKey($_) } | Select-Object -Unique -First 6) -join ' | ') -replace '[^\x20-\x7e]', '') } }
     } else { $hidden = 0 }
     if ($v -and $v.On -and $presses -lt 3 -and ($presses -eq 0 -or $c.ElapsedMilliseconds - $at -gt 3000)) { try { [Sound]::Mark(); Press $v; $presses++; $at = $c.ElapsedMilliseconds } catch { } }
@@ -1071,7 +1076,7 @@ function End-Talk($why, $again) {
   if (-not $again) { [Bar]::Hide() }; [Bar]::Left(-1); [Sound]::Rest()
   $used = [bool]$(if ($t.typed) { $t.sent } else { $t.said }); if ($used -and -not $t.kept) { $t.kept = Remember $t.h }
   if (-not $t.typed) { Say 'note' ('messages found: ' + $t.how + '; answers shown: ' + $t.shown + '; heard Claude: ' + $t.heard + '; its first sound: ' + [Sound]::First + ' ms after the press'); $ok = Hang-Up $t.h }
-  Say 'ended' $why
+  $script:hungUp = $ok; Say 'ended' $why
   if ($used -and -not $t.kept) { if ($again) { $script:owe = $t.h } else { [void](Keep-Chat $t.h 4000) } }   # closed quickly? The chat still counts as your last one
   if (-not $ok) { Stage-Off $true; Message 'I could not hang up. Press Stop in Claude.' 9000 }      # never leave a live microphone out of sight
   elseif (-not $again) { Stage-Off $false }
@@ -1090,7 +1095,7 @@ function Mind-Chat($t, $now) { if (-not $t.kept -and $now - $t.keptAt -gt 500) {
 $loud = ''; function Keep-Loud { try { $r = [Sound]::Loud(@(Get-Process -Name 'Hey Claude' -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.Id })) } catch { $r = 'failed' }; if ($r -ne $script:loud) { $script:loud = $r; Say 'note' ('chimes kept at full volume: ' + $r) } }
 function Begin-Voice($mode, $view, $skipFull, $pad) {
   if ($skipFull) { $f = [Hc]::FullScreen(); if ($f) { Say 'skip' $f.Trim(); return } }
-  $script:asked = $false; $script:looked = ''; Say 'go' ''; $c = [Diagnostics.Stopwatch]::StartNew(); $full = $view -eq 'full'
+  $script:asked = $false; $script:looked = ''; $script:askedIn = $view; $script:starting = $true; Say 'go' ''; $c = [Diagnostics.Stopwatch]::StartNew(); $full = $view -eq 'full'
   if ($view -eq 'bar') { [Bar]::Show(); [Bar]::State('open') } else { [Bar]::Quiet() }
   $fore = [Hc]::Foreground(); $w = Claude-Main; $h = $(if ($w) { $w.Handle } else { $null }); $b = @(); $opened = -not $h
   if ($h) {
@@ -1100,7 +1105,7 @@ function Begin-Voice($mode, $view, $skipFull, $pad) {
       $m = Pick $b $mutedNames $null; if ($m) { try { Press $m } catch { } }
       Say 'already' ''; if ($full) { [void][Hc]::Front($h) } elseif ($view -eq 'bar') { Message 'You are already in a voice chat with Claude. Press Stop there first.' 5000 }; return
     }
-  } else { $h = Find-Claude $(if ($full) { 'full' } else { $mode }); if (-not $h) { [Bar]::Hide(); if ($script:asked) { $script:asked = $false; Show-Left $view ([Hc]::Words); [Hc]::NoWords(); Say 'ended' 'you asked how much is left' } elseif (Quit) { Say 'ended' 'closed before it started' } else { Say 'nowindow' ''; Message 'I could not find Claude. Open the Claude app and sign in, then try again.' 7000 }; return }; [Hc]::WakeAccessibility($h); $b = @() }
+  } else { $h = Find-Claude $(if ($full) { 'full' } else { $mode }); if (-not $h) { if ($script:asked) { $script:asked = $false; [Hc]::NoWords(); Say 'ended' 'you asked how much is left'; return }; [Bar]::Hide(); if (Quit) { Say 'ended' 'closed before it started' } else { Say 'nowindow' ''; Message 'I could not find Claude. Open the Claude app and sign in, then try again.' 7000 }; return }; [Hc]::WakeAccessibility($h); $b = @() }
   if ($full) { if ($script:stage) { Stage-Off $true }; [void][Hc]::Front($h) } else {
     Stage-On $h $fore $opened
     if ($stage.held -and $view -eq 'bar' -and -not $stage.keep) { $stage.before = [Bar]::Handle; [void][Hc]::Front([Bar]::Handle); $stage.held = [Hc]::Foreground() -eq $h }   # Claude was in front: the pop-up takes the keyboard, so nothing lands in a hidden window
@@ -1113,11 +1118,12 @@ function Begin-Voice($mode, $view, $skipFull, $pad) {
     $got = Start-Voice $h 14000
   } finally { [Hc]::HoldFront($false); Hold-Back }
   if ($got.how -eq 'on' -or $got.how -eq 'pressed') { $script:hot = $true }
-  if ($script:asked) { $q = [Hc]::Words; [Hc]::NoWords(); if ($view -ne 'quiet') { Show-Left $view $q } else { Say 'left' $view }; [void](Hang-Up $h); Say 'ended' 'you asked how much is left'; Stage-Off $false; $script:asked = $false; return }
-  if (Quit) { [void][Bar]::TakeClick(); [void](Hang-Up $h); Say 'ended' 'closed before it started'; Stage-Off $false; return }
-  if ($got.how -ne 'on') { if ($got.how -eq 'pressed') { [void](Hang-Up $h) }; $m = Limit-Seen $h; if ($got.how -eq 'asks' -and -not $m) { Say 'asks' $got.names; Stage-Off $false; [Bar]::You('', $false); Message 'Claude shows a message that needs you first. Press the arrow to open Claude.' 15000; return }; [Bar]::Hide(); Stage-Off $false; if ($m) { Limited $m } else { Say $got.how $got.names }; return }
+  $cut = Quit   # looked at once: the question can be understood in this very moment
+  if ($script:asked) { $script:asked = $false; [Hc]::NoWords(); $ok = Hang-Up $h; Say 'ended' 'you asked how much is left'; if ($ok) { Stage-Off $false } else { Stage-Off $true; Message 'I could not hang up. Press Stop in Claude.' 9000 }; return }
+  if ($cut) { [void][Bar]::TakeClick(); [void](Hang-Up $h); Say 'ended' 'closed before it started'; Stage-Off $false; return }
+  if ($got.how -ne 'on') { if ($got.how -eq 'pressed') { [void](Hang-Up $h) }; $m = Limit-Seen $h; if ($got.how -eq 'asks' -and -not $m) { Say 'asks' $got.names; Stage-Off $false; [Bar]::Show(); [Bar]::State('ask'); $script:lone = (Now) + 15000; $script:needs = $h; return }; [Bar]::Hide(); Stage-Off $false; if ($m) { Limited $m } else { Say $got.how $got.names }; return }
   $early = $got.mute -or (Said-Enough ([Hc]::Words)); if (-not $early) { Keep-Loud; Start-Sleep -Milliseconds $(if ($got.sure) { 120 } else { [Math]::Max(500, $pad) }); $early = Said-Enough ([Hc]::Words) }
-  $script:talk = New-Talk $h $view; $script:talk.early = $early; $script:talk.mute = $got.mute; $script:talk.sure = $got.sure; [Bar]::State('listen'); if ($early) { [Bar]::You(([Hc]::Words), $true) }; if ($mode -ne 'new' -and $script:lost) { [Bar]::Hint('I could not open your last chat, so this is a new one') }
+  $script:starting = $false; $script:talk = New-Talk $h $view; $script:talk.early = $early; $script:talk.mute = $got.mute; $script:talk.sure = $got.sure; [Bar]::State('listen'); if ($early) { [Bar]::You(([Hc]::Words), $true) }; if ($mode -ne 'new' -and $script:lost) { [Bar]::Hint('I could not open your last chat, so this is a new one') }
   if (-not $early -and [Hc]::Words) { Guess-Words ([Hc]::Words) }
   Say 'ok' ([string]$c.ElapsedMilliseconds + ' ms' + $(if ($early) { ', you were talking already' })); Say 'note' ('voice: ' + $got.when + ' ms'); if ($early) { Keep-Loud }
 }
@@ -1132,22 +1138,47 @@ $byeWords = "^\W*" + $lead + "((" + (@(
 $anewWords = "^\W*" + $lead + "((can|could) (you|we) |let's |i want to )?(start|open|begin|make|create|starting|go to)?( up)?( |^)?(a |an |the )?(brand )?(new|another|fresh|different) (chat|conversation|one)(\W+((and|or) )?(start|open|begin) (a |an )?(new|another|fresh) (chat|conversation|one))*" + $tail
 $backWords = "^\W*" + $lead + "((can|could) (you|we) |let's |i want to )?(go|take me|bring me|get|switch|return|come)? ?(back )?(to )?(the |my |our )?(last|previous|earlier|old|other) (chat|conversation|one)" + $tail
 # "How much do I have left?": the app answers that itself while its meter is on, and Claude is not used for it. In the middle of a conversation the question can be about something else ("how much paint do I have left?"), so there only a sentence that names Claude's usage counts; as the first thing after "Hey Claude" the short forms count too.
-$leftText = ''; $asked = $false
-$uses = "((claude|plan|session|weekly|week's|daily|current|remaining|usage) )*"; $when = "( ((for|on|in|of|with|until) )?(today|the day|this week|the week|this session|the session|my session|right now|at the moment|my plan|the plan|my claude|claude|you|it resets|the reset))*"
-$have = "(do i (still )?have|have i( still)? got|do i got|i have|i got|i've got|is|is there|are|are there)( still)?"
-$leftSure = "^\W*" + $lead + "((can|could) you )?(" + (@(
-  "how much (more )?(of my |my )?" + $uses + "(usage|claude)( limits?| time)? (" + $have + "( (left|remaining))?|(have|did) i used?|left|remaining)",
-  "(what's|what is|how's|how is|check|show|show me|tell me|give me|read me) (on )?(my |the )?(current |remaining )?(claude|plan|session|weekly) (usage|limits?)( left| remaining| looking| looking like| at| like)*",
-  "when (does|do|will|is|are) (my |the )?claude('s)?( usage| limits?| session| plan)* (reset|resets|resetting|renew|start over|refresh|come back)( again)?",
-  "am i (running|getting) low on (claude|usage|claude usage)") -join "|") + ")" + $when + $tail
-$leftFirst = "^\W*" + $lead + "((can|could) you )?(" + (@(
-  "how (much|many) (more )?(of )?(my |the )?(" + $uses + "(usage|limits?|quota|allowance|tokens?|credits?|messages?|plan|session|week|claude|time)( limits?| usage)? )?(" + $have + " )?(left|remaining)", "how (much|many) (more )?(of )?(my |the )?" + $uses + "(usage|limits?|quota|tokens?|credits?|messages?|plan|session|week|claude )?(have|did) i used?( up)?",
-  "what('s| is| do i have| have i got| do i got)( still)? (left|remaining)", "(what's|what is|what are|how's|how is|how are|check|show|show me|tell me|give me|read me) (on )?(my |the )?" + $uses + "(usage|limits?|quota|allowance)( left| remaining| looking| looking like| doing| at| like| status)*",
-  "(my )?" + $uses + "usage( left| limits?| status| please)*", "when (does|do|will|is|are) (it|this|that|they|(my |the )?" + $uses + "(usage|limits?|quota|session|week|plan)) (reset|resets|resetting|renew|start over|refresh|come back)( again)?", "am i (running|getting) (low|out)( on| of)?( (claude|usage|tokens?|credits?|messages?))?",
-  "(do i (still )?have|have i got|is there) (any|enough|much) " + $uses + "(usage|tokens?|credits?|messages?)( left| remaining)?") -join "|") + ")" + $when + $tail
+# lab/asks-left.txt holds the sentences this was made with, lab/asks-left.ps1 tries them. The text is made plain first: small letters, one space between words, no signs, common typing slips put right.
+$leftText = ''; $asked = $false; $only = 0; $onlyIn = 'bar'      # only: until when it listens for just this question, while Claude is used up
+$slips = [ordered]@{ "\b(whats|wats|wat's|waht's|what s)\b" = "what's"; '\b(waht|wat|whta)\b' = 'what'; '\bhows\b' = "how's"; '\bwhens\b' = "when's"; '\bive\b' = "i've"; '\b(hwo|hw|hoe)\b' = 'how'; '\bhowmuch\b' = 'how much'; '\b(mcuh|mutch|muhc|muc|mush)\b' = 'much'; '\bihave\b' = 'i have'; '\b(hav|ahve|haev|hve)\b' = 'have'; '\b(lef|letf|leftt|lft)\b' = 'left'; '\b(usgae|useage|usege|ussage|usag|usuage)\b' = 'usage'; '\b(remaning|remaing|remainig)\b' = 'remaining'; '\b(limt|limmit)\b' = 'limit'; '\b(dose|dos)\b' = 'does'; '\b(chekc|chek)\b' = 'check'; '\b(runing|runnin)\b' = 'running'; '\bu\b' = 'you'; "\b(claude's|claud|clod|clawed|cloud|cluade)\b" = 'claude' }
+$askWith = @{ # the parts the forms below are made of
+  lead = "((ok|okay|oh|ah|uh|um|hm|hmm|er|hey|hey there|hi|hello|good (morning|afternoon|evening)|yo|alright|all right|right|great|good|cool|nice|perfect|thanks|no|yeah|yes|well|so|and|but|now|wait|sorry|actually|listen|look|just|please|man|bro|buddy|dude|my friend|claude|by the way|quick question|one question|one more thing|(for )?(today|this week|the week|this session)|(can|could|would|will) you|can i|do you know|(do you have )?any idea|tell|tell me|tell me about|let me know|know|say|i (want|need|wanna|would like) to know|i wanna know|i'd like to know|i was wondering|i wonder|i'm wondering|check|check on|see|show|show me|give me|read me|get me|look at|look up|pull up|find out) )*"
+  tail = "( (and )?(please|plz|pls|thanks|thank you|thx|man|bro|buddy|dude|my friend|claude|now|then|again|exactly|roughly|real quick|quickly|if you can|for me|though|anyway|currently|ok|okay|eh))*"
+  when = "( (and )?((for|in|on|of|with|until|till|before|by|at) )?(today|tonight|now|right now|the moment|here|you|the day|this week|the week|my week|the rest of (the|this|my) (day|week|session)|(this|the|my) (current )?session|my (claude |max |pro )*(plan|subscription)|it resets|it renews|the (next )?reset|i hit (my|the) limit|so far|already|yet|total|overall|up|claude|to use))*"
+  my = "((my|the|your|our) )?"; mod = "((claude|session|weekly|daily|plan|current|remaining|five hour|5 hour|hourly|total|overall|max|pro|whole) )*"; left = "(left|remaining|remains)"
+  have = "((do|did) (i|we|you) (still )?(have|got)( still)?|have (i|we|you)( still)?( got)?( still)?|(i|we|you) (still )?(have|got)( got)?( still)?|(i've|we've|you've)( still)?( got)?( still)?|(is|are)( there)?( still)?)"
+  got = "((do|did) (i|we) (still )?(have|got)( still)?|have (i|we) (still )?got|(i|we) (still )?(have|got)|(i've|we've) (still )?got)"
+  used = "((have|did|do) (i|we) (already )?used?|(i|we)( have)? (already )?used|(i've|we've) (already )?used|(is|has been) (already )?used)( up)?"
+  like = "( (left|remaining|at|like|look like|looking|looking like|doing|status|level))*"; what = "((what's|what is|what are|what|how's|how is|how are|where's|where is|where are|what about|how about) )?"
+  reset = "((going to|gonna|about to|already) )?(reset|resets|resetting|rest|rests|renew|renews|refresh|refreshes)( again| soon)?"; does = "( does| do| will| is| are|'s)?"; how = "(how (much|many)|what|which)"; wait = "(how long|how much (longer|time)|how many (hours|minutes|days))( (is it|is there|is|do (i|we) have))?( left)? (until|till|before)"
+  near = "(how (close|far) (am|are) (i|we)|(am|are|did|have|will) (i|we) ((getting|almost|nearly|about to|going to|gonna|already) )*(close|near|at|over|hit|reach|reached)) ((to|from) )?"; gone = "((almost|nearly|all|already) )*(done|up|out|gone|finished|over|used up|full|low|reached)"
+}
+$leftSure = @( # these name Claude's usage
+  "<how> (more )?((percent|percentage) )?((of )?<my><mod>)?usage (limits? |time )?(<have> )?<left>", "<how> (<mod>usage <left>|<mod>remaining <mod>usage) <got>", "how much (more )?(of )?<my><mod>claude <mod>(usage |limits? |time )?((<have> )?<left>|<got>|<used>)", "how much ((is|are) )?(my|our) <mod>(usage limits?|claude <mod>(usage|limits?))( (is|are))?( <left>)?",
+  "how much (<have> )?<left> (of|in|on|from|with) <my><mod>(usage|claude <mod>(usage|limits?|plan|subscription)|claude)", "(what's|what is|what do (i|we) have)( still)? <left> of <my><mod>usage",
+  "<what>(my|our) <mod>(claude <mod>(usage|limits?|usage limits?)|usage limits?|remaining <mod>usage|usage <left>)<like>", "(check|check on|show|show me|give me|tell me|read me|pull up|look at) (the )?claude <mod>(usage|limits?|usage limits?)<like>", "what (my|our) <mod>(claude <mod>(usage|limits?)|usage limits?) (is|are)",
+  "(when|what time|what day)<does> <my><mod>(usage|usage limits?|claude( usage| limits?| session| week| plan)*) (<reset>|((come|comes|coming|be) )?back|starts? over)", "(does|do|will|is|did) <my><mod>(usage|usage limits?|claude( usage| limits?)*) <reset>", "<wait> <my><mod>(usage|usage limits?|claude( usage| limits?| session)*) <reset>", "when<does> (i|we) get (my )?(more )?<mod>usage( back| again)?",
+  "(am|are) (i|we) ((running|getting|almost|nearly|really|about to run|going to run) )*(low on|out of|short on) <my><mod>(usage|claude)", "((do|did) (i|we) (still )?have|have (i|we) (still )?got|is there( still)?) ((any|enough|much|some|more|a lot of) )*(of )?<my><mod>usage <left>", "(got )?(any|enough|much) (more )?<mod>usage <left>", "(do|did) (i|we) (still )?have (any|enough|much|some) (more )?<mod>usage", "(do|did) (i|we) still have <mod>usage",
+  "<near><my><mod>(usage|claude) (usage )?limits?", "(is|are) (my|our) <mod>(usage|usage limits?|claude <mod>(usage|limits?)) <gone>", "(did|have) (i|we) (already |almost )?used? (up )?(all )?(of )?(my|our) <mod>usage", "(<what>(my|the) (usage|claude) meter<like>|what (does|is) (my|the) (usage|claude) meter (say|saying|show|showing|at))")
+$leftFirst = @( # these are short, and only clear as the first thing you say
+  "how much (more )?((of )?<my><mod>(usage|limits?|quota|session|weekly|time|percent|claude|five hours|5 hours) )?(<have> )?<left>", "how much (more )?<left> <got>", "how much (more )?(of )?my <mod>plan (<have> )?<left>", "how many (more )?(of )?<my><mod>(percent|tokens|credits|messages|prompts) (<have> )?<left>", "how many (more )?(messages|prompts) can (i|we) (still )?(send|ask)", "(what|which) (percent|percentage) (<have> )?<left>", "(what|how many|how much) (percent|percentage) (am i at|<used>)",
+  "how much (more )?<got>", "how much (more |longer )?can (i|we) (still )?use( you| claude)?", "how much (of (my|the) <mod>(usage|limits?|session|plan) )?<used>", "how much (<have> )?<left> (on|in|of|for) (my|the) <mod>(limits?|session|weekly|five hours|5 hours)",
+  "(what's|what is|what do (i|we) have|what have (i|we) got|what (i|we) have)( still)? <left>( (of|in|on) (my|this|the) <mod>(session|limits?|weekly))?(?! (for (me|you|claude)|((for|on|in|of) )?(today|tonight|the day|this week|the week|my week)))", "<what><my><mod>usage<like>", "how much (<mod>(usage|claude)|((is|are) )?my <mod>(usage|limits?)|is <mod>usage)( (is|are))?( <left>)?", "<what>(my|our) <mod>limits?<like>", "<what>my (weekly|session|five hour|5 hour)<like>", "what('s)? (my|the) <mod>(usage|limits?) (is|are)",
+  "(when|what time|what day)<does> (it|this|<my><mod>(limits?|session|week|weekly|five hours?|5 hours?)) <reset>", "(does|do|will|is|did) (it|<my><mod>(limits?|session|week|weekly)) <reset>", "(when|what time|what day)('s| is) (my|the) (next )?((usage|limit|session|weekly) )?reset", "((my|the) )?(next reset|reset (time|day|date))", "<wait> ((it|<my><mod>(limits?|session|week|weekly)) <reset>|(my|the) (next )?reset)", "when<does> (i|we) get more (messages|tokens|claude)", "when (can|will) (i|we) (be able to )?use (you|claude) again",
+  "(am|are) (i|we) ((running|getting|almost|nearly|really|about to run|going to run) )*(low|out|maxed|maxed out)", "((do|did) (i|we) (still )?have|have (i|we) (still )?got|is there|got)( still)? (any|enough|much|some|a lot)( more)?( (messages|tokens|credits))? <left>", "(any|much) <left>",
+  "<near>(my|the) <mod>limits?", "how (much|long|far) (until|till|to) (my|the) <mod>limits?", "(is|are) (my|our) <mod>(limits?|session) <gone>", "(did|have) (i|we) (already |almost )?used? (up )?(all )?(of )?(my|the) <mod>(limits?|session|messages|credits|tokens)", "(how|where) (am|are|do) (i|we) ((doing|at|standing|stand) )?(on|with|for|in) <my><mod>(usage|limits?)", "(<what>(my|the) meter<like>|what (does|is) (my|the) meter (say|saying|show|showing|at))")
+function Left-Forms($forms) { $p = '^<lead>(' + ($forms -join '|') + ')<when><tail>$'; for ($i = 0; $i -lt 3; $i++) { foreach ($k in $askWith.Keys) { $p = $p.Replace('<' + $k + '>', $askWith[$k]) } }; return $p }
+$leftSure = Left-Forms $leftSure; $leftFirst = Left-Forms $leftFirst
 function Asks-Left($text, $first) {
-  if (-not $script:leftText) { return $false }; $t = ([string]$text).Trim().ToLowerInvariant() -replace [string][char]0x2019, "'"; if ($t.Length -lt 5 -or $t.Length -gt 110 -or $t -notmatch 'left|remain|usage|limit|quota|allowance|used?|reset|low') { return $false }
-  return (Like $t $leftSure) -or ($first -and (Like $t $leftFirst))
+  if (-not $script:leftText) { return $false }; $t = [string]$text; if ($t.Length -lt 5 -or $t.Length -gt 140) { return $false }
+  $t = $t.ToLowerInvariant() -replace [string][char]0x2019, "'" -replace '[.?!;]+\s+(?=\w)', ' and ' -replace "[^a-z0-9' ]+", ' ' -replace ' +', ' '; $t = $t.Trim(); foreach ($k in $script:slips.Keys) { $t = $t -replace $k, $script:slips[$k] }
+  if ((Like $t $script:leftSure) -or ($first -and (Like $t $script:leftFirst))) { return $true }
+  $i = $t.IndexOf(' and '); $n = 0   # two questions in one: "how much usage do I have left, and when does it reset?" In the middle one of the two has to name the usage
+  while ($i -gt 0 -and $n -lt 4) {
+    $a = $t.Substring(0, $i); $b = $t.Substring($i + 5); $x = Like $a $script:leftSure; $y = Like $b $script:leftSure; $n++
+    if (($first -or $x -or $y) -and ($x -or (Like $a $script:leftFirst)) -and ($y -or (Like $b $script:leftFirst))) { return $true }; $i = $t.IndexOf(' and ', $i + 5)
+  }
+  return $false
 }
 function Show-Left($view, $question) { # the numbers in the pop-up for a moment; in the background they are only said out loud
   Say 'left' $view; if ($view -eq 'quiet') { return }
@@ -1166,14 +1197,14 @@ function Order-In($text) { # which order this is, if it is one: new, back, end (
   return ''
 }
 # "Go back to the last conversation": the newest chat used here before the one on screen
-$chats = New-Object Collections.ArrayList
+$chats = New-Object Collections.ArrayList; $hungUp = $true; $needs = $null
 function Note-Chat($u) { if (Is-Chat $u) { $chats.Remove($u); $chats.Insert(0, $u); while ($chats.Count -gt 12) { $chats.RemoveAt($chats.Count - 1) } } }
 function Chat-Before($now) { foreach ($u in $chats) { if ($u -ne $now) { return $u } }; return '' }
 # You are done, and the careful version is there. If that one does not come, the rough one has to do.
 $ears = $false
 function Said-All { $a = [Hc]::WordsAgo; return $a -ge $(if ([Hc]::WordsGood) { 900 } elseif ($script:ears) { 3000 } else { 900 }) }
 function Do-Order($t, $text) { # true when that was it for this conversation
-  $first = $t.first1; $t.first1 = $false; if (Asks-Left $text $first) { [Hc]::NoWords(); $v = $t.view; End-Talk 'you asked how much is left' $true; Stage-Off $false; Show-Left $v $text; return $true }
+  $first = $t.first1; $t.first1 = $false; if (Asks-Left $text $first) { [Hc]::NoWords(); Show-Left $t.view $text; End-Talk 'you asked how much is left' $true; if ($script:hungUp) { Stage-Off $false }; return $true }
   $order = Order-In $text; $t.bye = $order -eq 'bye'
   if ($order) { [Hc]::NoWords() }
   if ($order -eq 'new') { $script:anew = 'new', $t.view; End-Talk 'you asked for a new chat' $true; return $true }
@@ -1270,6 +1301,7 @@ function Follow-Voice {
 }
 # The app's own quick guess at your words. It shows them at once; whether you are still talking is decided by what Claude hears.
 function Guess-Words($text, $good) {
+  if ($script:only -and -not $script:talk) { if ($good -and (Asks-Left $text $true)) { $script:only = 0; [Hc]::NoWords(); Show-Left $script:onlyIn $text; Say 'ended' 'you asked how much is left' }; return }
   if ($good) { $t = $script:talk; if (-not $t -or $t.typed -or $t.busy) { return }; if (Asks-Left $text $t.first1) { [void](Do-Order $t $text); return }; if (-not $t.live) { [Bar]::You($text, $true) }; return }
   $t = $script:talk; if (-not $t -or $t.typed -or $t.busy -or $t.ask -or -not $text) { return }
   $n = Now; $words = @($text -split ' ').Count; if (-not $t.began) { $t.began = $n }; $t.grey = $words; $t.long = $text.Length -ge 6
@@ -1376,11 +1408,12 @@ function Stop-Here($t) {
   try { $r = Read-Chat $t.h; if ($r.reply -and ($r.saidKey -ne $t.oldKey -or $r.reply -ne $t.oldReply)) { $t.reply = $r.reply; [Bar]::Claude($r.reply) } } catch { }
   $t.busy = $false; $t.at = Now; [Bar]::Hint('Stopped'); [Bar]::State('done'); [void](Remember $t.h); if ($t.reply) { Log-Talk }
 }
+function Take-Along($half) { $w = Claude-Main; if ($w -and -not (Box-Words $w.Handle)) { [void](Fill-Box $w.Handle $half); Focus-Box $w.Handle } }      # you open Claude with half a message in the pop-up: it goes along into Claude's own box
 function Follow-Typed {
   $t = $script:talk; $click = [Bar]::TakeClick(); $now = Now
   if ($click -eq 'stop') { End-Talk 'closed'; return }
   [Bar]::Home = $(if (-not $script:stage) { $t.before } elseif ($script:stage.front) { [IntPtr]::Zero } else { $script:stage.before })
-  if ($click -eq 'open') { $h = $t.h; $script:talk = $null; if ($t.sent -and -not $t.kept) { $script:watch = @{ h = $h; until = (Now) + 20000; next = Now } }; [Bar]::Hide(); Say 'ended' 'opened in full'; if ($script:stage) { Stage-Off $true } elseif ($h -ne [IntPtr]::Zero) { [void][Hc]::Front($h) } else { Begin-Typing $t.mode 'full' $false }; return }
+  if ($click -eq 'open') { $half = [Bar]::Written.Trim(); $h = $t.h; $script:talk = $null; if ($t.sent -and -not $t.kept) { $script:watch = @{ h = $h; until = (Now) + 20000; next = Now } }; [Bar]::Hide(); Say 'ended' 'opened in full'; if ($script:stage) { Stage-Off $true } elseif ($h -ne [IntPtr]::Zero) { [void][Hc]::Front($h) } else { Begin-Typing $t.mode 'full' $false }; if ($half) { Take-Along $half }; return }
   if ($click -eq 'halt' -and $t.sent -and $t.busy) { Stop-Here $t; return }
   $text = [Bar]::TakeText(); if ($text) { if ($t.busy -and $t.reply) { Log-Talk }; try { Send-Typed $text } finally { Guard-Off }; return }
   if ($t.h -eq [IntPtr]::Zero -or -not $t.sent) { if ($script:stage) { Mind-Front $t.at }; [void](Idle-Typing $t); return }
@@ -1458,10 +1491,10 @@ function Signed-In-Ago {
 
 # ---- orders from the app ----
 function Obey($line) {
-  $a = $line.Trim().Split(' ')
+  $a = $line.Trim().Split(' '); $script:starting = $false
   switch ($a[0]) {
     'wake' { # wake <new|current> <skipfull|no> <bar|quiet|full> <type|talk> <pad>
-      $script:lastWake = $a; $script:lone = 0
+      $script:lastWake = $a; $script:lone = 0; $script:only = 0; $script:needs = $null
       if ($script:talk) { $b4 = $script:talk.before; $own = $script:talk.h; End-Talk 'cut off' $true; if ($b4 -and $b4 -ne $own -and $b4 -ne [Bar]::Handle -and [Hc]::Shown($b4)) { [void][Hc]::Front($b4) } }
       if ($a[4] -eq 'type') { Begin-Typing $a[1] $a[3] ($a[2] -eq 'skipfull') }
       else { $pad = 700; if ($a.Count -gt 5) { $pad = [Math]::Max(200, [Math]::Min(2000, [int]$a[5])) }; Begin-Voice $a[1] $a[3] ($a[2] -eq 'skipfull') $pad }
@@ -1474,6 +1507,7 @@ function Obey($line) {
       elseif ($a.Count -gt 2 -and $own.ContainsKey($a[1])) { $w = [regex]::Unescape(($a[2..($a.Count - 1)] -join ' ')).ToLowerInvariant() -replace [string][char]0x2019, "'"; $w = @($w -split '[^\w'']+' | Where-Object { $_ } | ForEach-Object { [regex]::Escape($_) }) -join '\W+'; if ($w) { $own[$a[1]] += $w } }
     }
     'seen' { [Sound]::Seen = $a[1] -eq 'on' }
+    'only' { $script:onlyIn = $a[1]; $script:only = (Now) + 9000 }
     'left' { $script:leftText = $(if ($line.Length -gt 6) { $line.Substring(5).Trim() -replace [string][char]31, "`n" } else { '' }) }      # what to answer to "how much do I have left?"; nothing while the meter is off
     'ears' { $script:ears = $a[1] -eq 'on' }
     'idle' { $script:typeWait = $(if ([float]$a[1] -le 0) { 0 } else { [Math]::Max(3000, [Math]::Min(600000, [int]([float]$a[1] * 1000))) }) }
@@ -1507,17 +1541,18 @@ foreach ($o in $left) {
 }
 $stage = $null; $cover = ''; Uncover-All
 while (-not [Hc]::Closed) {
-  $line = [Hc]::Next($(if ($talk) { if ($talk.typed -and -not $talk.sent) { 60 } else { 150 } } elseif ([Bar]::Showing) { 150 } else { 700 }))
+  $line = [Hc]::Next($(if ($talk) { if ($talk.typed -and -not $talk.sent) { 60 } else { 150 } } elseif ([Bar]::Showing -or $only) { 150 } else { 700 }))
   try {
     while ($line) { Obey $line; $line = [Hc]::Next(0) }
     $said = [Hc]::TakeWords(); if ($said) { Guess-Words $said ([Hc]::WordsGood) }
     if ($talk) { if ($talk.typed) { Follow-Typed } else { Follow-Voice } }
     else {
       if ($stage) { Stage-Off $false }
-      $k = [Bar]::TakeClick(); if ($k -eq 'open' -and $lastChat) { [Bar]::Hide(); $h = Find-Claude 'full'; if ($h) { [void][Hc]::Front($h); if ((Page-Url $h) -ne $lastChat) { Open-Link $lastChat } } }
+      $k = [Bar]::TakeClick(); if ($k -eq 'open' -and $needs) { [Bar]::Hide(); [void][Hc]::Front($needs); $needs = $null } elseif ($k -eq 'open' -and $lastChat) { [Bar]::Hide(); $h = Find-Claude 'full'; if ($h) { [void][Hc]::Front($h); if ((Page-Url $h) -ne $lastChat) { Open-Link $lastChat } } }
       if ($watch) { $n = Now; if ($n - $watch.until -gt 0 -or -not [Hc]::Alive($watch.h)) { $watch = $null } elseif ($n - $watch.next -gt 0) { $watch.next = $n + 2500
           try { if ((Is-Chat (Page-Url $watch.h)) -and (Read-Chat $watch.h).how -in 1, 2, 3) { [void](Remember $watch.h); $watch = $null } } catch { } } }
-      if ($lone -and (Now) - $lone -gt 0) { $lone = 0; [Bar]::Hide() }
+      if ($lone -and (Now) - $lone -gt 0) { $lone = 0; $needs = $null; [Bar]::Hide() }
+      if ($only -and (Now) - $only -gt 0) { $only = 0; Say 'ended' 'nothing asked' }
     }
     if ($anew) { $how, $view = $anew; $anew = $null; $w = $lastWake; Begin-Voice $how $view $false $(if ($w.Count -gt 5) { [int]$w[5] } else { 700 }); if ($talk) { [Bar]::You('', $false); [Bar]::Hint($(if ($how -eq 'new') { 'New chat. Go ahead' } else { 'Back in your last chat. Go ahead' })) } }
     $m = [Bar]::TakeMove(); if ($m) { Say 'moved' $m }
