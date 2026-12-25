@@ -35,6 +35,12 @@ jobs:
         run: |
           $p = Start-Process 'out\Hey Claude Setup.exe' '/S' -PassThru -Wait; if ($p.ExitCode) { throw "setup ended with $($p.ExitCode)" }
           node build/try.mjs; if ($LASTEXITCODE) { throw 'the installed app did not pass' }
+      - name: Install it over the running app
+        run: |
+          $exe = "$env:LOCALAPPDATA\Programs\Hey Claude\Hey Claude.exe"; Start-Process $exe; Start-Sleep 12; 'running before: ' + ((Get-Process 'Hey Claude', HeyClaudeMeter -ErrorAction SilentlyContinue | Group-Object Name | ForEach-Object { $_.Name + ' x' + $_.Count }) -join ', ')
+          $p = Start-Process 'out\Hey Claude Setup.exe' '/S' -PassThru -Wait; if ($p.ExitCode) { throw "setup over the running app ended with $($p.ExitCode)" }
+          Start-Sleep 3; $left = @(Get-Process 'Hey Claude', HeyClaudeMeter -ErrorAction SilentlyContinue).Count; if ($left) { throw "$left programs of it still ran after the setup" }
+          Start-Process $exe; Start-Sleep 10; if (-not (Get-Process 'Hey Claude' -ErrorAction SilentlyContinue)) { throw 'it does not start after that' }; if (Test-Path "$env:TEMP\hey-claude-setup.txt") { throw 'the setup left its marker behind' }; 'installed over the running app'
       - name: Uninstall it
         run: |
           $d = "$env:LOCALAPPDATA\Programs\Hey Claude"; Start-Process "$d\Uninstall Hey Claude.exe" '/S' -Wait
