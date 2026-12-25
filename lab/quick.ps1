@@ -26,10 +26,16 @@ $e = [Diagnostics.Stopwatch]::StartNew(); $p.Refresh(); $t = $p.TotalProcessorTi
 Tell 'show small'; Colors 'small'; Tell 'show strip'; Colors 'strip'; Tell 'show none'; Tell 'show bar'; Tell 'used on'; Tell 'used off'
 foreach ($n in 'themes', 'clear', 'alerts', 'projects', 'setup') { Tell "open $n" 2; if ($n -eq 'themes') { Cpu 'theme window open' 8 }; [Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; Show "after Esc" }
 Tell 'say One two three' 2
+try { $v = New-Object -ComObject SAPI.SpVoice; '== voices: ' + $v.GetVoices().Count + ', sound devices: ' + $v.GetAudioOutputs().Count; $f = New-Object -ComObject SAPI.SpFileStream; $f.Open('C:\say.wav', 3); $v.AudioOutputStream = $f; [void]$v.Speak('You have 66 percent of this session left.', 16); $f.Close(); '   into a file: ' + (Get-Item C:\say.wav).Length + ' bytes' } catch { '   voice: ' + $_.Exception.Message }
 foreach ($n in 'Imperium', 'Anime') { }
-$names = [regex]::Matches((Get-Content meter\themes.txt -Raw), '[^\r\n]+') | ForEach-Object Value; foreach ($n in $names) { $p.StandardInput.WriteLine("theme $n"); $p.StandardInput.Flush(); Start-Sleep 2; Heard; Cpu $n 6 }
+$names = [regex]::Matches((Get-Content meter\themes.txt -Raw), '[^\r\n]+') | ForEach-Object Value; foreach ($n in $names | Where-Object { $_ -in 'Hey Claude', 'Hey Claude Light', 'Imperium', 'Space Wolves', 'Necrons', 'Straw Hat', 'Demon Slayer', 'Cursed Energy' }) { $p.StandardInput.WriteLine("theme $n"); $p.StandardInput.Flush(); Start-Sleep 2; Heard; Cpu $n 6 }
 $p.StandardInput.Close(); $ok = $p.WaitForExit(5000); "== pipe closed: ended $ok, code " + $(if ($ok) { $p.ExitCode })
 Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 2 } -MaxEvents 5 -ErrorAction SilentlyContinue | ForEach-Object { '   event: ' + $_.Message.Substring(0, [Math]::Min(700, $_.Message.Length)) }
 Get-ChildItem $env:APPDATA\ClaudeMeter -ErrorAction SilentlyContinue | ForEach-Object { '   file: ' + $_.Name + ' ' + $_.Length }; Get-Content $env:APPDATA\ClaudeMeter\settings.json -ErrorAction SilentlyContinue
+'== the old one, for comparison'
+foreach ($n in 'Imperium', 'Space Wolves', 'Necrons', 'Straw Hat', 'Demon Slayer', 'Cursed Energy') {
+  Set-Content "$env:APPDATA\ClaudeMeter\settings.json" ('{"Theme":"' + $n + '","CheckUpdates":false}') -Encoding ascii; $o = Start-Process lab\old.exe -PassThru; Start-Sleep 5; $o.Refresh(); $t = $o.TotalProcessorTime; Start-Sleep 8; $o.Refresh()
+  '   old, ' + $n + ': ' + [Math]::Round(($o.TotalProcessorTime - $t).TotalMilliseconds / 80, 1) + ' % of a core, memory ' + [int]($o.WorkingSet64 / 1MB) + ' MB; ' + ([W]::Of($o.Id) -join ' ; '); Stop-Process -Id $o.Id -Force; Start-Sleep 1
+}
 '== the meter''s own tests'; if (Test-Path lab\tests.exe) { mkdir C:\pics -Force | Out-Null; & lab\tests.exe C:\pics 2>&1 | Where-Object { $_ -notmatch '^ok' } | Select-Object -Last 40; (Get-ChildItem C:\pics).Count.ToString() + ' pictures' }
 exit 0
