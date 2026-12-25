@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 $AppTitle = '%%TITLE%%'
 $ownName = '(^|\W )' + [regex]::Escape($AppTitle) + '( \(Artifact\))?$'      # this app's own window, "Claude . Hey Claude": never the one to press
 $otherApp = '^Claude [' + [char]0xB7 + [char]0x2022 + [char]0x22C5 + '] '     # other small apps that run inside Claude
-$pipe = New-Object IO.StreamWriter([Console]::OpenStandardOutput(), (New-Object Text.UTF8Encoding($false))); $pipe.AutoFlush = $true
+$pipe = New-Object IO.StreamWriter([Console]::OpenStandardOutput(), (New-Object Text.UTF8Encoding($false))); $pipe.AutoFlush = $true; $pipe = [IO.TextWriter]::Synchronized($pipe)      # two parts of this helper write to it
 function Say($tag, $text) { try { $pipe.WriteLine($tag + "`t" + (([string]$text) -replace '[\r\n\t]+', ' ')) } catch { } }
 
 $native = $true; $lastChat = ''; $trayOnly = $false; $wasGone = $false; $tabFail = $false; $hangAfter = 6000; $guard = ''; $watch = $null; $since = [Diagnostics.Stopwatch]::StartNew()
@@ -300,6 +300,7 @@ public static class Sound {
   public static int QuietFor { get { int h = heardAt; return h == 0 ? -1 : Environment.TickCount - h; } }   // ms since Claude was last heard; -1 if not heard yet
   public static void Follow(int[] who) { lock (gate) { pids = who; heardAt = 0; on = true; if (run == null || !run.IsAlive) { run = new Thread(Run); run.IsBackground = true; run.SetApartmentState(ApartmentState.MTA); run.Start(); } } }
   public static void Rest() { on = false; now = 0; }
+  public static volatile bool Seen; public static System.IO.TextWriter Pipe; static int beat;      // the app's window is open: then it is told how loud Claude is, for its waves
   static volatile int first, mark; public static void Mark() { first = 0; mark = Environment.TickCount; } public static int First { get { return first == 0 ? -1 : first - mark; } }   // for the report: Claude's first sound after its voice button was pressed
   static List<IMeter> Find(int[] who) {
     List<IMeter> all = new List<IMeter>(); IDevices d = (IDevices)new Devices(); IDeviceList l; uint n;
@@ -334,6 +335,7 @@ public static class Sound {
         float top = 0; bool lost = false; foreach (IMeter m in meters) { float v; if (m.GetPeakValue(out v) < 0) lost = true; else if (v > top) top = v; }
         if (lost && t - found > 300) meters = null;
         now = top; if (top > .008f) { heardAt = t == 0 ? 1 : t; if (first == 0) first = heardAt; }
+        if (Seen && ++beat % 2 == 0) { System.IO.TextWriter p = Pipe; if (p != null) p.WriteLine("cl\t" + top.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)); }
       } catch { meters = null; now = 0; Thread.Sleep(1500); }
       Thread.Sleep(50);
     }
@@ -1008,9 +1010,13 @@ $byeWords = "^\W*" + $lead + "((" + (@(
   "(thanks?|thank you)( (so|very) much| a lot)?", "(i )?(really |do )?appreciate( (it|that|you|your help|this))?", "good ?bye", "bye( bye)?", "see you( later)?", "talk to you later", "stop listening", "never ?mind") -join "|") + ")" + $tail.Replace("*\W*$", "*") + "\W*)+$"
 $anewWords = "^\W*" + $lead + "((can|could) (you|we) |let's |i want to )?(start|open|begin|make|create|starting|go to)?( up)?( |^)?(a |an |the )?(brand )?(new|another|fresh|different) (chat|conversation|one)(\W+((and|or) )?(start|open|begin) (a |an )?(new|another|fresh) (chat|conversation|one))*" + $tail
 $backWords = "^\W*" + $lead + "((can|could) (you|we) |let's |i want to )?(go|take me|bring me|get|switch|return|come)? ?(back )?(to )?(the |my |our )?(last|previous|earlier|old|other) (chat|conversation|one)" + $tail
+# Your own words for these, typed in on the page "What you can say". Like the built-in ones, they only count as a whole sentence.
+$own = @{ end = @(); new = @(); back = @() }
+function Own-Order($t) { foreach ($k in 'end', 'new', 'back') { foreach ($p in $own[$k]) { if (Like $t ('^\W*' + $lead + $p + $tail)) { return $k } } }; return '' }
 function Like($t, $p) { try { [regex]::IsMatch($t, $p, [Text.RegularExpressions.RegexOptions]::None, [TimeSpan]::FromMilliseconds(250)) } catch { $false } }
 function Order-In($text) { # which order this is, if it is one: new, back, end (hang up at once) or bye (let Claude answer, then hang up)
   $t = ([string]$text).Trim().ToLowerInvariant() -replace [string][char]0x2019, "'"; if (-not $t -or $t.Length -gt 140) { return '' }
+  $mine = Own-Order $t; if ($mine) { return $mine }
   if ($t -match 'new|another|fresh|different' -and (Like $t $anewWords)) { return 'new' }
   if ($t -match 'back|last|previous|earlier' -and (Like $t $backWords)) { return 'back' }
   if (Like $t $byeWords) { if ($t -match $stopWords) { return 'end' }; return 'bye' }
@@ -1289,6 +1295,11 @@ function Obey($line) {
     'lv' { [Bar]::Level([float]$a[1]) }
     'stop' { if ($script:talk) { End-Talk 'stopped by hand' } }
     'hang' { $script:hangAfter = [Math]::Max(3000, [Math]::Min(60000, [int]([float]$a[1] * 1000))) }
+    'own' { # own clear, or own <end|new|back> <the words>
+      if ($a[1] -eq 'clear') { $script:own = @{ end = @(); new = @(); back = @() } }
+      elseif ($a.Count -gt 2 -and $own.ContainsKey($a[1])) { $w = [regex]::Unescape(($a[2..($a.Count - 1)] -join ' ')).ToLowerInvariant() -replace [string][char]0x2019, "'"; $w = @($w -split '[^\w'']+' | Where-Object { $_ } | ForEach-Object { [regex]::Escape($_) }) -join '\W+'; if ($w) { $own[$a[1]] += $w } }
+    }
+    'seen' { [Sound]::Seen = $a[1] -eq 'on' }
     'ears' { $script:ears = $a[1] -eq 'on' }
     'idle' { $script:typeWait = $(if ([float]$a[1] -le 0) { 0 } else { [Math]::Max(3000, [Math]::Min(600000, [int]([float]$a[1] * 1000))) }) }
     'startup' { Startup-Set $a[1] }
@@ -1311,7 +1322,7 @@ function Obey($line) {
 if (-not $native) { Say 'broken' $nativeError; return }
 # In case the last run was cut off in the middle: hang up the voice chat Claude was left in, still out of sight, and put its window back the way it was.
 $left = @([Hc]::Windows() | Where-Object { [Hc]::Veiled($_.Handle) })
-Say 'ready' ('' + (Signed-In-Ago)); [Hc]::Listen()
+[Sound]::Pipe = $pipe; Say 'ready' ('' + (Signed-In-Ago)); [Hc]::Listen()
 foreach ($o in $left) {
   try {
     $was = [Hc]::Was($o.Handle); $f = [Hc]::Foreground(); if ($f -eq $o.Handle) { $f = [IntPtr]::Zero }

@@ -160,10 +160,10 @@ class Words {
     return this.text(this.beam[0].t);
   }
   // Only what came after "Hey Claude". mark: the row in which the phrase was sure. The phrase itself is written down in many ways, so its end is found by its name if that is there, and by the clock if not.
-  after(mark) {
+  after(mark, exact) {
     const { t, w } = this.beam[0], starts = []; t.forEach((k, i) => { if (!i || this.t[k].startsWith('\u2581')) starts.push(i); });
     let from = starts.find(i => w[i] > mark + 1) ?? t.length;
-    for (const i of starts) { if (w[i] > mark + 7) break; const end = starts[starts.indexOf(i) + 1] ?? t.length; if (/^(claude|cloud|clouds|clawed|clod|clog|clock|claw|close|clothes|clyde|club|glad|laude|lord|quad)('s)?$/.test(this.text(t.slice(i, end)).toLowerCase())) from = end; }
+    for (const i of starts) { if (exact || w[i] > mark + 7) break; const end = starts[starts.indexOf(i) + 1] ?? t.length; if (/^(claude|cloud|clouds|clawed|clod|clog|clock|claw|close|clothes|clyde|club|glad|laude|lord|quad)('s)?$/.test(this.text(t.slice(i, end)).toLowerCase())) from = end; }
     return this.text(t.slice(from));
   }
   text(t) {
@@ -171,17 +171,79 @@ class Words {
   }
 }
 
+// ---- your own opening phrases: typed in, nothing to teach ----
+// The speech model hears 500 pieces of words. A typed phrase is cut into those pieces. For every row of sound the question is then: how well do
+// these pieces, one after the other, explain what was heard, next to the likeliest thing that could have been said instead? 0 is perfect, below -2 is something else.
+const PIECES = '2am gi 33 75 52 o m x t 28 f 8 3z 18 2 5 1w x 6 x 1 15 1b l 1 t a 1d 34 1e o 1y 1j m a m j 0 5 9 0 7 9 e 2 f 8 r 1g 5 t c o m 6 15 r c b i n 7 5 j b 1 1m t h 0 b i f r 1 g 8 0 4 5 6 10 b 1 7 b 5 8 h 3 0 6 2j c 2 f 0 5 3 1 4 b 18 8 4 6 1 5 f g 7 8 5 3 9 h 5 4 1 0 2 e 9 8 2 4 1 1 i 7 3 4 0 7 c 9 1 1 1 3 5 5 b 6 3 5 9 c 7 e x 3 4 8 3 a 4 r 3 8 2 2 c 1 0 7 4 3 1 1 1 h 1 g 3 1 2 8 2 f 1 c 9 7 0 4 b 1 3 h 3 2 2 6 4 1 1 4 1 8 a 7 6 7 0 a d 6 3 2 4 4 5 0 2 f 1 3 d 2 2 2 2 1 7 2 1 1 4 5 4 6 5 2 1 2 5 2 6 2 h c 1 0 8 b 1 1 7 1 e 1 1 9 b 0 0 1 m b 7 3 1 2 3 9 1 4 6 4 d 8 7 8 0 2 a 3 8 c 1 1 2 l 2 3 5 6 1 5 2 3 3 1 5 4 b 7 2 1 3 5 1 1 3 1 1 e a 4 c 4 a 2 7 7 3 2 3 0 3 6 3 1 g a 1 0 3 5 0 2 3 3 5 4 b a 4 1 b 1 2 g 1 4 g 1 2 8 4 1 0 6 6 d 1 0 2 8 6 8 1 e 3 8 4 8 3 2 1 k 5 1 8 1 d 7 4 0 e a 0 1 7 6 d 5 1 3 b 2 5 3 i 9 2 6 2 7 a 2 a 1 1 6 8 3 3 d 0 2 6 2 1 8 3 b h 4 8 3 j n 5 c 2 k 7 h 9 2 5 2 5 6 7 3 2 7 2 8 e c 9 5 t 9 a 9 c 8 2 6 0 4 3 1 9 8 0 3 1 4 0 g 3 c 6 b 9 e d 1 4 c 9 k 8 3 5 0 9 p 4 2 7 3 5 f 5 d 0 3 a 0 11y';   // how rare each piece is, in steps of a thousandth: it decides how a word is cut up, exactly as the speech model learned it
+const EVERYDAY = new Set("i the you a to and that is it in of like my me on so have was what i'm no don't know for are your just with this not yeah do it's he but be get all up if they hi she at out oh we can there one her how that's want well go hey about you're from think here when his or why got man really him going see then who people will right did now would good had some can't too an back where look as mean time them because off need any were take am say make he's gonna train over new didn't has come girl been never only said love god tell wanna even could i'll down should yes more into by day she's way much ever give what's two thing i've other guys guy does than stop those these nice still last us ok okay wait they're night call someone work talk we're around room little always ain't their hot put money maybe sure next sorry i'd bad eat there's find long name told doesn't let let's old looks again today hello first uh um head please big before feel excuse guess thanks thank away getting talking very isn't after doing being its keep life many wow home left place hear years kids every our gotta same made went help heard great tonight lot called trying won't care enough kind while having actually wasn't wouldn't times cool must already food own men year says three which use things walk goes through change morning evening hand myself shut play leave school try open haven't hard week fine side house days such you'll true another done soon later bye most though either wish front behind yep yup nope ready once turn show watch hang move everybody everyone everything something anything nothing somebody anybody nobody totally remember whatever understand seriously probably anyway different supposed beautiful sometimes family together tomorrow yesterday imagine attention finally favorite exactly conversation definitely basically suddenly forever horrible important ridiculous usually everywhere anywhere somewhere afternoon business obviously absolutely amazing apparently interesting excellent yourself".split(' ')), USUAL = new Set("my friend|wake up|oh my gosh|listen up|excuse me|of course|no idea|don't worry|what happened|what do you mean|what do you think|what are you doing|how are you doing|do you want to|i have no idea|sounds good|no problem|never mind".split('|'));   // words and groups of words that turn up in any talk
+const OWN_BARS = [-0.7, -0.9, -1.1, -1.3, -1.55, -1.8, -1.95, -2.1, -2.3, -2.55, -2.8], OWN_VOICE = [0.38, 0.36, 0.35, 0.34, 0.32, 0.3, 0.29, 0.28, 0.26, 0.25, 0.24], OVER = -1e9;
+class Own {
+  constructor() { this.list = []; this.said = []; this.ease = 5; this.n = 0; this.turn = 0; }
+  load(words) { let at = 0; this.w = words; this.rare = [0, 0, 0, ...PIECES.split(' ').map(s => (at += parseInt(s, 36)) / 1000)]; this.ids = new Map(words.t.map((t, i) => [t, i])); this.inside = words.t.flatMap((t, i) => i > 2 && !t.startsWith('\u2581') ? [i] : []); }
+  clear() { for (const p of this.list) { p.v.fill(OVER); p.v[0] = 0; p.hit = null; } }
+  forget(p, n) { for (let s = 1; s <= p.L; s++) if (p.from[s] <= n) p.v[s] = OVER; if (p.hit && p.hit.from <= n) p.hit = null; }   // everything that began before row n
+  clean(text) { return String(text).normalize('NFKC').toLowerCase().replace(/[\u2018\u2019\u02bc`]/g, "'").replace(/[.,!?;:"\u201c\u201d\u2026-]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+  beats(word) { const w = word.replace(/'/g, ''); return Math.max(1, (/[^aeiouy]le$/.test(w) ? w : w.replace(/(..)e$/, '$1')).match(/[aeiouy]+/g)?.length || 1); }   // roughly, its syllables
+  check(text) { // ok, or why this phrase can't be used
+    const t = this.clean(text), w = t.split(' '), n = t.replace(/[^a-z]/g, '').length;
+    if (!/^[a-z' ]*$/.test(t)) return 'letters';
+    if (w.length > 6 || n > 34) return 'long';
+    if (w.length > 1 ? n < 6 : this.beats(t) < 3 && t !== 'jarvis') return 'short';
+    return w.length < 4 && w.every(x => EVERYDAY.has(x)) || USUAL.has(t) ? 'common' : 'ok';
+  }
+  cut(text) { // the likeliest way to build each word from the pieces
+    return text.toUpperCase().split(' ').flatMap(word => {
+      const w = '\u2581' + word, best = [0], from = [], id = [], out = [];
+      for (let e = 1; e <= w.length; e++) { best[e] = Infinity; for (let b = Math.max(0, e - 11); b < e; b++) { const k = this.ids.get(w.slice(b, e)); if (k > 2 && best[b] + this.rare[k] < best[e]) { best[e] = best[b] + this.rare[k]; from[e] = b; id[e] = k; } } }
+      for (let e = w.length; e > 0; e = from[e]) out.unshift(id[e]); return out;
+    });
+  }
+  async set(phrases) { // phrases that can't work are left out. "claude" is written down in two ways by the speech model, so both are followed
+    this.said = phrases || []; const list = [], turn = ++this.turn; if (!this.w) return;   // too early: start() asks again
+    for (const [i, text] of this.said.entries()) {
+      const t = this.clean(text); if (!['ok', 'common'].includes(this.check(t))) continue;
+      for (const as of /\bclaude\b/.test(t) ? ['claude', 'claud'] : ['']) {
+        const y = this.cut(t.replace(/\bclaude\b/g, as)), h = [0, 0, ...y], c = []; for (let s = 1; s <= y.length; s++) c.push(await this.w.context(h[s], h[s + 1]));
+        list.push({ i, y, c, L: y.length, wait: /claude$/.test(t) ? 2 : 6, ease: t.includes(' ') ? 1 : 0.7, most: Math.min(62, 12 + 3 * t.replace(/[^a-z]/g, '').length), v: new Float64Array(y.length + 1), from: new Int32Array(y.length + 1), at: new Int32Array(y.length + 1), hit: null });
+      }
+    }
+    this.first = await this.w.context(0, 0); if (turn === this.turn) { this.list = list; this.clear(); }
+  }
+  async step(row) { // one row is 0.04 s. Gives null, or { i, score, back, long } when phrase i was just said: it ended `back` rows ago and took `long` rows
+    const list = this.list; if (!list.length) return null; const n = ++this.n, ask = [this.first]; let won = null;
+    for (const p of list) for (let s = 1; s <= p.L; s++) if (s < p.L ? p.v[s] > OVER : p.hit) { p.at[s] = ask.length; ask.push(p.c[s - 1]); }   // only the places that are still in the running
+    const m = ask.length, e = new Float32Array(m * 320), d = new Float32Array(m * 320); for (let k = 0; k < m; k++) { e.set(row, k * 320); d.set(ask[k], k * 320); }
+    const z = (await this.w.j.run({ encoder_out: new ort.Tensor('float32', e, [m, 320]), decoder_out: new ort.Tensor('float32', d, [m, 320]) })).logit.data, top = new Float64Array(m).fill(OVER);
+    for (let k = 0; k < m; k++) for (let i = k * 500, end = i + 500; i < end; i++) if (z[i] > top[k]) top[k] = z[i];
+    for (const p of list) {
+      const { v, from, at, L } = p, floor = OWN_BARS[this.ease] * p.ease * L;
+      if (p.hit && p.wait > 2) { // all said. Wait 0.24 s, because "computers" is not "computer", unless the next word starts sooner. Not after "claude": no word goes on from there, and people let it ring like "clauds"
+        const k = at[L] * 500, hi = top[at[L]]; let all = 0, on = 0; for (let i = 0; i < 500; i++) all += Math.exp(z[k + i] - hi); for (const i of this.inside) on += Math.exp(z[k + i] - hi);
+        if (on > 0.5 * all) this.forget(p, p.hit.n); else if (all - on - Math.exp(z[k] - hi) - Math.exp(z[k + 2] - hi) > 0.4 * all) p.hit.sure = true;
+      }
+      for (let s = L; s > 0; s--) { // from the end, so one row says one piece at most
+        const k = at[s] * 500, j = (s > 1 ? at[s - 1] : 0), stay = s < L && v[s] > OVER && n - from[s] <= p.most ? v[s] + z[k] - top[at[s]] : OVER, go = s === 1 || v[s - 1] > OVER && n - from[s - 1] <= p.most ? v[s - 1] + z[j * 500 + p.y[s - 1]] - top[j] : OVER;
+        if (s === L) { if (go >= floor && !(p.hit && p.hit.sum >= go)) p.hit = { sum: go, n, from: L > 1 ? from[L - 1] : n }; continue; }
+        if (go >= stay) { v[s] = go; from[s] = s > 1 ? from[s - 1] : n; } else v[s] = stay;
+        if (v[s] < floor) v[s] = OVER;
+      }
+      if (p.hit && (p.hit.sure || n - p.hit.n >= p.wait)) { const score = p.hit.sum / L, long = p.hit.n - p.hit.from; if (!won || long > won.long || long === won.long && score > won.score) won = { i: p.i, score, back: n - p.hit.n, long }; }   // "yo computer" goes before "computer"
+    }
+    if (won) for (const p of list) this.forget(p, n - won.back); return won;   // one time said, one time heard
+  }
+}
+const own = new Own();
 // ---- putting it together ----
 const mel = new Mel(), enc = new Encoder(), who = new Voice(), words = new Words(); let writing = false, guess = '', phrase, head, resample = null, owner = null, learning = false, past = [];
 let frames = [], busy = false, seen = true, bar = 0.7, streak = 0, rest = 0, best = 0, floor = null, calm = 0, ticks = 0;
-let tail = [], sinceWake = 0, first = false, replay = false, mark = 0;   // the last two seconds, kept so that words right behind "Hey Claude" are not lost
+let tail = [], sinceWake = 0, first = false, replay = false, mark = 0, exact = false;   // the last two seconds, kept so that words right behind "Hey Claude" are not lost
 let armed = true, low = 0, since = 99, near = 0, nearAt = 0, quietRows = 0, lateAt = 0, voiceBar = 0.38;
 
 async function work() {
   if (busy || !phrase) return; busy = true;
   try {
     while (frames.length >= 45) { // the model takes 45 frames at a time and moves on by 32 (0.32 s)
-      if (calm > 15) { armed = true; near = 0; if (frames.length > 77) frames.splice(0, frames.length - 77); break; } // quiet room: rest, but keep the last 0.8 s so the start of a word is never lost
+      if (calm > 15) { armed = true; near = 0; own.clear(); if (frames.length > 77) frames.splice(0, frames.length - 77); break; } // quiet room: rest, but keep the last 0.8 s so the start of a word is never lost
       if (frames.length > 300 && Date.now() - lateAt > 60000) { lateAt = Date.now(); self.postMessage({ type: 'late', s: frames.length / 100 }); }
       if (frames.length > 900) frames.splice(0, 640);                                         // very busy PC: skip ahead
       const part = frames.slice(0, 45); frames.splice(0, 32);
@@ -190,9 +252,15 @@ async function work() {
         const row = out.subarray(r * n, r * n + n), z = phrase.step(row);
         if (writing) {
           if (replay) { replay = false; mark = Math.max(0, tail.length - sinceWake); for (const old of tail.splice(0)) guess = await words.step(old); }
-          guess = await words.step(row); if (first) guess = words.after(mark); armed = false; low = 0; near = 0; continue;
+          guess = await words.step(row); if (first) guess = words.after(mark, exact); armed = false; low = 0; near = 0; continue;
         }
         tail.push(row.slice()); if (tail.length > 50) tail.shift(); sinceWake++;
+        const mine = learning ? null : await own.step(row);   // one of your own phrases? Not within a second of another wake: one time said, one wake
+        if (mine && since >= 25 && !writing) {
+          streak = 0; armed = false; low = 0; since = 0; near = 0; best = 0; sinceWake = mine.back; exact = true; let same = null; const score = Math.exp(mine.score), by = own.said[mine.i];
+          if (owner) { const all = past.concat(part), end = past.length + Math.min(45, 4 * r + 17) - 4 * mine.back, from = Math.max(0, end - 200, Math.min(end - 115, end - 4 * mine.long - 22)); same = alike(await who.print(all.slice(from, end)), owner); }   // the whole phrase, 1.15 to 2 s
+          self.postMessage(same !== null && same < OWN_VOICE[own.ease] ? { type: 'other', same, score, by } : { type: 'wake', score, same, by }); continue;
+        }
         // One "Hey Claude", one wake: it listens again as soon as the phrase has faded, not after a fixed pause, so saying it again right away counts.
         since++; low = z < 0.2 ? low + 1 : 0; if (!armed && low >= 4 && since >= 9) { armed = true; best = 0; near = 0; }
         if (rest > 0) { rest--; continue; }
@@ -203,12 +271,12 @@ async function work() {
           if (quietRows > 12) { if (near > Math.max(0.12, bar * 0.45) && Date.now() - nearAt > 3000) { nearAt = Date.now(); self.postMessage({ type: 'near', score: near }); } near = 0; }
           continue;
         }
-        streak = 0; armed = false; low = 0; since = 0; near = 0; sinceWake = 0; if (learning) rest = 20; let same = null;
+        streak = 0; armed = false; low = 0; since = 0; near = 0; sinceWake = 0; exact = false; own.clear(); if (learning) rest = 20; let same = null;
         if (learning || owner) { const all = past.concat(part), end = past.length + Math.min(45, 4 * r + 17), v = await who.print(all.slice(Math.max(0, end - 115), end)); if (learning) { self.postMessage({ type: 'learned', v }); continue; } same = alike(v, owner); }
         self.postMessage(same !== null && same < voiceBar ? { type: 'other', same, score: best } : { type: 'wake', score: best, same });
       }
       if (writing && guess !== words.said) { words.said = guess; self.postMessage({ type: 'words', text: guess }); }   // once per 0.32 s, so the words don't flicker
-      past = past.concat(part.slice(0, 32)).slice(-120);
+      past = past.concat(part.slice(0, 32)).slice(-220);
     }
   } catch (e) { self.postMessage({ type: 'error', text: String(e && e.message || e) }); }
   busy = false;
@@ -242,17 +310,19 @@ async function start() {
     let got = 0; const tick = n => { got += n; self.postMessage({ type: 'progress', done: Math.min(99, Math.round(got / 311e3)) }); };
     head = JSON.parse(new TextDecoder().decode(await get('phrase.json')));
     const [wasm, model, small, voice] = await Promise.all([get('ort.wasm', tick), get('speech.txt', tick).then(open64), get('phrase.txt', tick).then(open64), get('voice.txt', tick).then(open64)]), live = JSON.parse(new TextDecoder().decode(await get('words.json', tick)));
-    await enc.load(wasm, model); await enc.run(Array.from({ length: 45 }, () => new Float32Array(BINS).fill(-10))); enc.reset(); await who.load(voice); await words.load(live);
+    await enc.load(wasm, model); await enc.run(Array.from({ length: 45 }, () => new Float32Array(BINS).fill(-10))); enc.reset(); await who.load(voice); await words.load(live); own.load(words); await own.set(own.said);
     phrase = new Phrase(small, head); self.postMessage({ type: 'ready' });
   } catch (e) { self.postMessage({ type: 'error', text: String(e && e.message || e) }); }
 }
 self.onmessage = ({ data: m }) => {
   if (m.type === 'pcm') { resample = null; m.port.onmessage = e => sound(e.data); }
   else if (m.type === 'read') read(m.readable);
-  else if (m.type === 'fresh') { frames = []; past = []; mel.left = null; floor = null; calm = 0; streak = 0; armed = true; low = 0; }
-  else if (m.type === 'ease') { bar = head.bars[m.ease]; voiceBar = head.voiceBars ? head.voiceBars[m.ease] : head.voiceBar; }
+  else if (m.type === 'fresh') { frames = []; past = []; mel.left = null; floor = null; calm = 0; streak = 0; armed = true; low = 0; own.clear(); }
+  else if (m.type === 'ease') { own.ease = m.ease; bar = head.bars[m.ease]; voiceBar = head.voiceBars ? head.voiceBars[m.ease] : head.voiceBar; }
   else if (m.type === 'seen') seen = m.seen;
-  else if (m.type === 'write') { if (writing === m.on) return; writing = m.on; first = replay = !!m.first; if (!m.on || !first) tail = []; if (m.on) from = seen10 - (first ? 22 : 5); else heard = heard.slice(-30); guess = ''; words.clear(); streak = 0; best = 0; }
+  else if (m.type === 'open') own.set(m.phrases).catch(e => self.postMessage({ type: 'error', text: String(e && e.message || e) }));   // your own opening phrases
+  else if (m.type === 'check') self.postMessage({ type: 'checked', text: m.text, why: own.check(m.text) });   // ok, short, letters, common or long
+  else if (m.type === 'write') { if (writing === m.on) return; writing = m.on; own.clear(); first = replay = !!m.first; if (!m.on || !first) tail = []; if (m.on) from = seen10 - (first ? 22 : 5); else heard = heard.slice(-30); guess = ''; words.clear(); streak = 0; best = 0; }
   else if (m.type === 'sound') { const x = lately(); self.postMessage({ type: 'sound', id: m.id, x }, [x.buffer]); }
   else if (m.type === 'learn') { learning = m.on; rest = 0; }
   else if (m.type === 'owner') owner = m.v ? unit(Float32Array.from(m.v)) : null;

@@ -107,6 +107,14 @@ select option{background:var(--card);color:var(--ink)}
 #power i{display:block;width:calc(var(--big)*.1);border-radius:99px;background:var(--dusk);transition:height .12s;height:calc(var(--big)*(.35 + var(--v,0)*.12))}
 #power i:nth-child(2){height:calc(var(--big)*(.12 + var(--v,0)*.27))}
 .live #power i{background:var(--deep)}
+/* the sound waves: over the button's colour, under its bars and under all words; they never catch a click */
+#screens{overflow-x:hidden}
+#ripples{position:absolute;pointer-events:none;max-width:none}
+#power span{position:relative}
+#home>:not(#power,#phrase){position:relative;z-index:1}
+:root:not(.bad):is([data-waves=around],[data-waves=both]) #power::before{opacity:0}
+.stack .pick{margin-top:10px;background:var(--ground)}
+.stack .pick label{display:grid;justify-content:stretch}
 #state{font-size:32px;line-height:1.2;text-wrap:balance}
 #say{margin-top:6px;color:var(--soft);text-wrap:balance}
 #modes{display:grid;gap:10px}
@@ -149,9 +157,17 @@ select option{background:var(--card);color:var(--ink)}
 #popup .pair,#look .card{margin-top:14px}
 
 /* what you can say */
-#tips>div{padding:12px 0}
-#tips dt{color:var(--dusk);font-size:14px;margin-bottom:1px}
-#tips dd{line-height:1.5}
+/* your own words: the ones you added, and the box to add one */
+.say ul{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.say ul:empty{display:none}
+.say li{display:flex;align-items:center;min-height:38px;padding-left:14px;border-radius:19px;background:var(--sel);font-size:15px;font-weight:500;overflow-wrap:anywhere}
+.say li button{width:38px;height:38px;flex:none;display:grid;place-items:center;border-radius:50%}
+.say li svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;pointer-events:none}
+.add{display:flex;gap:8px;margin-top:12px}
+.add input{flex:1;min-height:44px;padding:0 14px;border:0;border-radius:12px;background:var(--ground);user-select:text}
+.add input::placeholder{color:var(--dusk);opacity:1}
+.add .btn{flex:none}
+.say .why{margin-top:8px;color:var(--soft)}
 #last{color:var(--dusk);font-size:14px;line-height:1.35;margin-top:6px}
 #again{margin:-3px 0 -10px}
 
@@ -204,7 +220,7 @@ select option{background:var(--card);color:var(--ink)}
 
 <section class="screen" id="home" data-on>
   <h1 id="phrase" aria-label="Hey Claude"><span aria-hidden="true">Hey</span><span aria-hidden="true">Claude</span></h1>
-  <button id="power" hidden aria-label="Listen for Hey Claude"><span><i></i><i></i><i></i></span></button>
+  <button id="power" hidden aria-label="Listen for Hey Claude"><canvas id="ripples" aria-hidden="true"></canvas><span><i></i><i></i><i></i></span></button>
   <div><p id="state" role="status" aria-live="polite"><span id="stateText">Starting</span></p><p id="say"></p></div>
   <button class="btn strong" id="install" hidden>Install as app</button>
   <ul class="card" id="asks" hidden>
@@ -241,6 +257,7 @@ select option{background:var(--card);color:var(--ink)}
   <fieldset class="pick" aria-label="Look"><label><input type="radio" name="theme" value="dark">Dark</label><label><input type="radio" name="theme" value="light">Light</label><label><input type="radio" name="theme" value="auto">Same as Windows</label></fieldset>
   <div class="card">
     <div class="row"><div><label for="simple">Simple menu</label><small>Home, Answers and Settings only</small></div><input class="switch" type="checkbox" role="switch" id="simple"></div>
+    <div class="stack"><p class="name" id="wavesName">Sound waves</p><fieldset class="pick" aria-labelledby="wavesName"><label><input type="radio" name="waves" value="around">Around</label><label><input type="radio" name="waves" value="across">Across</label><label><input type="radio" name="waves" value="both">Both</label><label><input type="radio" name="waves" value="off">Off</label></fieldset></div>
   </div>
 </section>
 
@@ -263,12 +280,12 @@ select option{background:var(--card);color:var(--ink)}
 </section>
 
 <section class="screen" id="phrases" data-up="voice" hidden><button class="back" data-to="voice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>Voice</button><h2>What you can say</h2>
-<dl class="card" id="tips">
-    <div><dt>To open it</dt><dd>"Hey Claude" or "Hi Claude"</dd></div>
-    <div><dt>To finish</dt><dd>"That's all", "Thank you very much", "I appreciate it, Claude", "End of conversation" or "Leave this conversation"</dd></div>
-    <div><dt>To start over</dt><dd>"Start a new chat" or "Start a new conversation"</dd></div>
-    <div><dt>To go back</dt><dd>"Go back to the last conversation"</dd></div>
-  </dl>
+<div class="card" id="tips">
+    <form class="stack say" data-k="open"><p class="name">To open it</p><small>"Hey Claude" or "Hi Claude"</small><ul></ul><div class="add"><input type="text" maxlength="48" placeholder="Add your own" aria-label="Your own words to open it" autocomplete="off" spellcheck="false"><button class="btn">Add</button></div><small class="why" role="status"></small></form>
+    <form class="stack say" data-k="end"><p class="name">To finish</p><small>"That's all", "Thank you very much" or "End of conversation"</small><ul></ul><div class="add"><input type="text" maxlength="60" placeholder="Add your own" aria-label="Your own words to finish" autocomplete="off" spellcheck="false"><button class="btn">Add</button></div><small class="why" role="status"></small></form>
+    <form class="stack say" data-k="new"><p class="name">To start over</p><small>"Start a new chat" or "Start a new conversation"</small><ul></ul><div class="add"><input type="text" maxlength="60" placeholder="Add your own" aria-label="Your own words to start over" autocomplete="off" spellcheck="false"><button class="btn">Add</button></div><small class="why" role="status"></small></form>
+    <form class="stack say" data-k="back"><p class="name">To go back</p><small>"Go back to the last conversation"</small><ul></ul><div class="add"><input type="text" maxlength="60" placeholder="Add your own" aria-label="Your own words to go back" autocomplete="off" spellcheck="false"><button class="btn">Add</button></div><small class="why" role="status"></small></form>
+  </div>
 </section>
 
 <section class="screen" id="popup" data-up="more" hidden><button class="back" data-to="more"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>Settings</button><h2>Pop-up</h2>
@@ -309,6 +326,7 @@ select option{background:var(--card);color:var(--ink)}
 </main>
 </div>
 <script src="desk.js"></script>
+<script src="waves.js"></script>
 <script src="app.js"></script>
 <script src="update.js"></script>
 </body>
