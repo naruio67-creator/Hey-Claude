@@ -203,7 +203,7 @@ const watchOut = () => { clearTimeout(outTimer); if (outUntil()) outTimer = setT
 const usedUp = ms => {
   if (ms ? Math.abs((set.out || 0) - ms) < 20000 : !set.out || set.outBy !== 'meter') return; set.out = ms; set.outBy = ms ? 'meter' : ''; keep(); note(ms ? 'the meter says Claude is used up until ' + outTime() : 'the meter says Claude is there again'); settle(); watchOut();
 };
-window.heyApp = { set, note, error, trouble, go, tell, keep, usedUp };
+window.heyApp = { set, note, error, trouble, go, tell, keep, usedUp, talking: () => talking || early || busyAt > 0 };
 
 const wake = async (byVoice, score, same, by) => {
   if (byVoice && outUntil() && !talking) { note('heard the phrase, but Claude is used up until ' + outTime()); $('last').textContent = 'Heard you at ' + clock() + ', but Claude is used up until ' + outTime() + '.'; if (window.meter?.on()) { woke = by || ''; write(true, true); early = true; openEars(); tell('only ' + set.show); } return; }   // one question still works then: how much is left
@@ -453,7 +453,7 @@ for (const r of document.getElementsByName('waves')) { r.checked = r.value === s
 for (const r of document.getElementsByName('theme')) r.onchange = () => { set.theme = r.value; keep(); desk?.theme?.(set.theme); paintTheme(); tell(look()); };
 windowsLight.onchange = () => { paintTheme(); tell(look()); };
 const paintBar = () => { $('bar').style.setProperty('--see', set.solid / 100); $('bar').style.setProperty('--big', Math.min(1.3, set.size / 100)); };
-for (const id of ['quiet', 'fresh', 'chime', 'tray', 'simple']) { $(id).checked = set[id]; $(id).onchange = e => { set[id] = e.target.checked; keep(); if (id === 'chime' && set.chime) chime(); if (id === 'tray') order('tray ' + (set.tray ? 'on' : 'off')).catch(x => note(x.message)); }; }
+for (const id of ['quiet', 'fresh', 'chime', 'tray', 'simple']) { $(id).checked = set[id]; $(id).onchange = e => { set[id] = e.target.checked; keep(); if (id === 'quiet') window.meter?.quiet(); if (id === 'chime' && set.chime) chime(); if (id === 'tray') order('tray ' + (set.tray ? 'on' : 'off')).catch(x => note(x.message)); }; }
 for (const id of ['solid', 'size']) { $(id).value = set[id]; fill($(id)); $(id).oninput = e => { set[id] = +e.target.value; keep(); fill(e.target); paintBar(); order(look()).catch(x => note(x.message)); if (!talking) order('place').catch(() => {}); }; }
 paintBar();
 const paintHang = () => { $('hang').value = set.hang; fill($('hang')); $('hangText').textContent = set.hang + ' seconds'; };

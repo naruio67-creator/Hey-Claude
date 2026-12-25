@@ -138,9 +138,10 @@ namespace ClaudeMeter
                 {
                     var text = new StringBuilder();
                     p.StartInfo = info;
+                    var ended = new ManualResetEvent(false); // not in a using: a late line may still come
                     p.OutputDataReceived += delegate(object s, DataReceivedEventArgs e)
                     {
-                        if (e.Data != null) lock (text) text.AppendLine(e.Data);
+                        if (e.Data == null) ended.Set(); else lock (text) text.AppendLine(e.Data);
                     };
                     p.ErrorDataReceived += delegate { };
                     p.Start();
@@ -149,11 +150,11 @@ namespace ClaudeMeter
                     p.BeginErrorReadLine();
                     if (!p.WaitForExit(timeoutMs))
                     {
-                        try { p.Kill(); } catch (Exception) { }
+                        Stop(p);
                         error = "Claude Code took too long to answer.";
                         return false;
                     }
-                    p.WaitForExit(); // lets the last lines arrive
+                    ended.WaitOne(3000); // lets the last lines arrive, but not for ever: something it started can keep its output open
                     lock (text) output = text.ToString();
                     return true;
                 }
@@ -163,6 +164,18 @@ namespace ClaudeMeter
                 error = "Could not start Claude Code: " + e.Message;
                 return false;
             }
+        }
+
+        // Together with whatever it started: with an npm install, Claude Code itself runs below a cmd.exe.
+        static void Stop(Process p)
+        {
+            try
+            {
+                var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "taskkill.exe"), "/T /F /PID " + p.Id) { UseShellExecute = false, CreateNoWindow = true };
+                using (Process k = Process.Start(info)) k.WaitForExit(5000);
+            }
+            catch (Exception) { }
+            try { if (!p.HasExited) p.Kill(); } catch (Exception) { }
         }
 
         public static Dictionary<string, object> ParseObject(string json)
@@ -308,8 +321,10 @@ namespace ClaudeMeter
         public static Settings Load()
         {
             Settings s = null;
-            try { s = new JavaScriptSerializer().Deserialize<Settings>(File.ReadAllText(FileName)); }
-            catch (Exception) { }
+            foreach (string file in new[] { FileName, FileName + ".old" }) // the one before, when the newest can't be read
+                if (s == null)
+                    try { s = new JavaScriptSerializer().Deserialize<Settings>(File.ReadAllText(file)); }
+                    catch (Exception) { }
             s = s ?? new Settings();
             s.HiddenProjects = s.HiddenProjects ?? new List<string>();
             s.SwitchHours = Math.Max(1, Math.Min(48, s.SwitchHours));
@@ -333,7 +348,12 @@ namespace ClaudeMeter
 
         public void Save()
         {
-            try { File.WriteAllText(FileName, new JavaScriptSerializer().Serialize(this)); }
+            try
+            {
+                string text = new JavaScriptSerializer().Serialize(this), next = FileName + ".new";
+                File.WriteAllText(next, text); // written whole first, so that a power cut can't leave half a file
+                if (File.Exists(FileName)) File.Replace(next, FileName, FileName + ".old"); else File.Move(next, FileName);
+            }
             catch (Exception) { }
         }
     }
@@ -849,7 +869,9 @@ namespace ClaudeMeter
     class ThemeCard : Control
     {
         public readonly Theme Theme;
-        bool over;
+        bool over, ticked;
+        Scene scene;
+        double now = -1; // the moment to show; below 0 it stands still
 
         public ThemeCard(Theme theme)
         {
@@ -868,6 +890,9 @@ namespace ClaudeMeter
         protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
         protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Space) OnClick(e); base.OnKeyDown(e); }
 
+        // Asks for the next picture when the card is one that moves: the one that is pointed at, and the chosen one.
+        public void Advance(double time) { if (over || ClaudeMeter.Theme.Now == Theme) { now = time; Invalidate(); } }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
@@ -877,8 +902,19 @@ namespace ClaudeMeter
             if (chosen || over || Focused)
                 using (var ring = Forge.Outline(new RectangleF(1, 1, Width - 3, Height - 3), 10 * Iron.Scale))
                 using (var pen = new Pen(chosen ? Painter.Good : Painter.Brass, 2 * Iron.Scale)) g.DrawPath(pen, ring);
-            g.ScaleTransform(Iron.Scale, Iron.Scale);
-            Theme.Wear(delegate { Painter.Card(g, Width / Iron.Scale, Height / Iron.Scale, chosen); });
+            if (scene == null || chosen != ticked)
+            {
+                if (scene != null) scene.Dispose();
+                ticked = chosen;
+                Theme.Wear(delegate { scene = Painter.BuildCard(Width, Height, Iron.Scale, chosen); });
+            }
+            g.DrawImage(scene.Paint(now).Face, new Rectangle(0, 0, Width, Height), 0, 0, Width, Height, GraphicsUnit.Pixel);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && scene != null) scene.Dispose();
+            base.Dispose(disposing);
         }
     }
 
@@ -888,6 +924,8 @@ namespace ClaudeMeter
         readonly List<IronButton> tabs = new List<IronButton>();
         readonly List<ThemeCard> cards = new List<ThemeCard>();
         readonly List<string> sets = new List<string>();
+        readonly System.Windows.Forms.Timer moving = new System.Windows.Forms.Timer { Interval = 31 };
+        readonly Stopwatch clock = Stopwatch.StartNew();
 
         public ThemeForm(Settings settings, Action<Theme> pick) : base("Themes", 722, 526)
         {
@@ -910,6 +948,9 @@ namespace ClaudeMeter
             FormClosed += delegate { settings.SwitchHours = hours.Value; };
             move.CheckedChanged += delegate { settings.Animate = move.Checked; pick(Theme.Now); };
             Open(Theme.Now.Set);
+            moving.Tick += delegate { if (settings.Animate) foreach (ThemeCard card in cards) card.Advance(4 + clock.Elapsed.TotalSeconds); };
+            moving.Start();
+            FormClosed += delegate { moving.Dispose(); };
         }
 
         // Shows one page of themes.
@@ -921,7 +962,8 @@ namespace ClaudeMeter
             foreach (Theme t in Theme.All.FindAll(t => t.Set == set))
             {
                 int i = cards.Count;
-                var card = Put(new ThemeCard(t), 30 + i % 2 * 334, 118 + i / 2 * 86, 328, 80);
+                bool few = Theme.All.FindAll(q => q.Set == set).Count < 3; // a page with room to spare shows them larger
+                var card = few ? Put(new ThemeCard(t), 30, 122 + i * 112, 662, 102) : Put(new ThemeCard(t), 30 + i % 2 * 334, 118 + i / 2 * 86, 328, 80);
                 card.Click += delegate { pick(card.Theme); Dress(); };
                 cards.Add(card);
                 if (t == Theme.Now) ActiveControl = card;
@@ -1113,7 +1155,11 @@ namespace ClaudeMeter
         Scene scene; // what is on the screen now
         readonly System.Windows.Forms.Timer moving = new System.Windows.Forms.Timer { Interval = 40 };
         readonly Stopwatch clock = Stopwatch.StartNew();
-        int frames;
+        readonly Flow flow = new Flow();
+        readonly Pane pane = new Pane();
+        double lastFrame, lastLook;
+        Point corner; // the upper right corner of the meter
+        bool melted;
         bool covered, locked;
         readonly ChatWatch chats = new ChatWatch(); // used only while reading projects
 
@@ -1161,7 +1207,7 @@ namespace ClaudeMeter
             get
             {
                 var p = base.CreateParams;
-                p.ExStyle |= 0x80000 /* layered */ | 0x80 /* tool window */;
+                p.ExStyle |= 0x80000 /* layered */ | 0x80 /* tool window */ | 0x8000000 /* a click on it leaves the keyboard where it is */;
                 return p;
             }
         }
@@ -1222,6 +1268,7 @@ namespace ClaudeMeter
                 case "animate": settings.Animate = more == "on"; settings.Save(); Redraw(); break;
                 case "theme": PickTheme(Theme.Named(more)); break;
                 case "refresh": BeginRead(); break;
+                case "quiet": quiet = more == "on"; return;
                 case "say": Host.Say("spoke", Host.Speak(more) ? "yes" : "no"); return;
                 case "open": OpenWindow(more); break;
                 case "quit": quitting = true; Close(); return;
@@ -1279,12 +1326,12 @@ namespace ClaudeMeter
         {
             Rectangle area = StripArea();
             if (area.IsEmpty) { details.Hide(); if (Visible) Hide(); return; }
-            Show(Painter.BuildStrip(CurrentView(), area.Height));
+            Show(Painter.BuildStrip(flow.At(CurrentView(), Now, !settings.Animate), area.Height));
             seal = close = Rectangle.Empty;
             if (!down)
             {
                 int x = area.Right - scene.Size.Width - Math.Max(0, settings.StripFromRight);
-                Location = new Point(Math.Max(area.Left, x), area.Top);
+                Stand(new Point(Math.Max(area.Left, x), area.Top));
             }
             if (!Visible) Show();
             PaintScene();
@@ -1331,9 +1378,12 @@ namespace ClaudeMeter
 
         bool IsOld(int minutes) { return DateTime.UtcNow - triedAt > TimeSpan.FromMinutes(minutes); }
 
+        bool quiet, held; // quiet: nothing over a full-screen program. held: a warning waits for its end
+
         void Tick()
         {
             var now = DateTime.UtcNow;
+            if (held && report != null && !Native.FullScreenApp(Screen.PrimaryScreen.Bounds)) CheckAlerts();
             // Ask less often while Claude Code can't answer: its usage service limits how often it may be asked.
             int wait = state == State.Failed || state == State.NoPlanData ? Math.Max(5, settings.RefreshMinutes) : settings.RefreshMinutes;
             bool due = now - triedAt >= TimeSpan.FromMinutes(wait);
@@ -1357,7 +1407,6 @@ namespace ClaudeMeter
                 List<Project> all = null;
                 try
                 {
-                    Project.Collect(Project.OldDir, Project.Dir, true);
                     Project.Collect(Project.Inbox, Project.Dir, false);
                     Project.ClearFinished(Project.Dir, DateTime.UtcNow);
                     all = Project.Load(Project.Dir);
@@ -1422,7 +1471,10 @@ namespace ClaudeMeter
                     if (a.Fired != was) changed = true;
                 }
             if (changed) settings.Save();
+            if ((fire || held) && Host.On && quiet && Native.FullScreenApp(Screen.PrimaryScreen.Bounds)) { held = true; return; }
+            fire |= held;
             if (!fire && !warning.Visible) return;
+            held = false;
             var low = Alert.Lines(settings.Alerts, report.Limits, now);
             if (low.Count == 0) warning.Hide(); // there is enough again
             else Warn("Claude usage is running low", low);
@@ -1503,13 +1555,18 @@ namespace ClaudeMeter
         {
             if (Out) { if (Visible) Hide(); return; }
             if (settings.InTray) { DrawStrip(); return; }
-            Show(Painter.Build(CurrentView(), scale, out seal, out close));
-            if (!down) Location = Place(scene.Size);
+            Show(Painter.Build(flow.At(CurrentView(), Now, !settings.Animate), scale, out seal, out close));
+            if (!down) Stand(Place(scene.Size));
             PaintScene();
         }
 
+        void Stand(Point at) { Location = at; corner = new Point(at.X + scene.Size.Width, at.Y); }
+
+        double Now { get { return clock.Elapsed.TotalSeconds; } }
+
         void Show(Scene next)
         {
+            if (scene != null && scene.Theme != next.Theme && settings.Animate && Visible) flow.Leave(scene, Now); // one theme melts into the next
             if (scene != null) scene.Dispose();
             scene = next;
             if (moving.Enabled != settings.Animate) moving.Enabled = settings.Animate;
@@ -1517,14 +1574,24 @@ namespace ClaudeMeter
 
         void PaintScene()
         {
-            using (var bmp = scene.Render(settings.Animate ? clock.Elapsed.TotalSeconds : -1)) Native.Paint(Handle, bmp, Location, Alpha());
+            Sheet picture = flow.Paint(scene, settings.Animate ? Now : -1);
+            bool melts = picture.W != scene.Size.Width; // the old theme was wider: the window is too, until it is gone
+            if (!melts && !melted) corner = new Point(Location.X + scene.Size.Width, Location.Y);
+            pane.Show(Handle, picture, new Point(corner.X - picture.W, corner.Y), Alpha());
+            melted = melts;
         }
 
         // The next picture of the animation. It rests while nobody can see it, and while the meter is dragged.
         void NextFrame()
         {
-            if (++frames % 25 == 0) covered = Native.FullScreenApp(Screen.FromControl(this).Bounds);
-            if (scene != null && Visible && !down && !covered && !locked) PaintScene();
+            double now = Now;
+            if (now - lastLook > 1) { lastLook = now; covered = Native.FullScreenApp(Screen.FromControl(this).Bounds); }
+            Mover.Listen(now - lastFrame);
+            lastFrame = now;
+            int pause = scene == null ? 93 : flow.Busy ? 15 : Mover.Pause(scene, now);
+            if (moving.Interval != pause) moving.Interval = pause;
+            if (scene == null || !Visible || down || covered || locked) return;
+            if (flow.Step(scene, now)) DrawMeter(); else PaintScene();
         }
 
         // Moves on to the next theme when it is time, but not while a window is open.
@@ -1801,7 +1868,7 @@ namespace ClaudeMeter
             {
                 SystemEvents.PowerModeChanged -= Woke;
                 SystemEvents.SessionSwitch -= Locked;
-                moving.Dispose();
+                moving.Dispose(); flow.Dispose(); pane.Dispose();
                 if (scene != null) scene.Dispose();
                 tray.Dispose(); timer.Dispose(); stripTimer.Dispose(); turn.Dispose(); fadeIn.Dispose(); menu.Dispose(); notice.Dispose(); details.Dispose(); warning.Dispose();
             }

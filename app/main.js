@@ -109,7 +109,7 @@ Object.assign(asks, { 'update-state': updState, 'update-check': () => { upCheck(
 const meter = require('./meter.js'); meter.hear((tag, text) => { if (tag === 'open') show('the meter\'s menu'); send('meter', tag, text); });
 const meterOn = on => { kept.meter = !!on; keep(); return meter.turn(kept.meter); };
 Object.assign(asks, {
-  'meter-state': async () => ({ there: meter.there(), on: !!kept.meter, old: kept.meter ? 'none' : await meter.old(), later: !!kept.meterLater, ...meter.last }), 'meter-on': on => { meterOn(on); }, 'meter-tell': line => meter.tell(String(line)), 'meter-later': () => { kept.meterLater = true; keep(); },
+  'meter-state': async () => ({ there: meter.there(), on: !!kept.meter, old: await meter.old(), later: !!kept.meterLater, ...meter.last }), 'meter-on': on => { meterOn(on); }, 'meter-tell': line => meter.tell(String(line)), 'meter-later': () => { kept.meterLater = true; keep(); },
   'meter-move': async () => { const how = await meter.retire(); wrote('the separate Claude Meter: ' + how); if (how === 'gone' || how === 'none') meterOn(true); return how; }
 });
 ipcMain.handle('hey', (e, what, ...a) => { if (e.senderFrame?.url.startsWith('hey://app/') && Object.hasOwn(asks, what)) return asks[what](...a); });

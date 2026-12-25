@@ -96,9 +96,17 @@ namespace ClaudeMeter
         static string Remover { get { return Path.Combine(OldFolder, "unins000.exe"); } }
 
         // This one is called HeyClaudeMeter.exe, so whatever is called ClaudeMeter.exe is the separate one.
-        static Process[] OldOnes() { return Process.GetProcessesByName("ClaudeMeter"); }
+        static List<Process> OldOnes()
+        {
+            int here = Process.GetCurrentProcess().SessionId;
+            var found = new List<Process>();
+            foreach (Process p in Process.GetProcessesByName("ClaudeMeter"))
+                try { if (p.SessionId == here && p.MainModule.FileVersionInfo.ProductName == "Claude Meter") found.Add(p); }
+                catch (Exception) { }
+            return found;
+        }
 
-        public static string Old() { return File.Exists(Remover) ? "installed" : OldOnes().Length > 0 ? "running" : "none"; }
+        public static string Old() { return File.Exists(Remover) ? "installed" : OldOnes().Count > 0 ? "running" : "none"; }
 
         // Closes it and takes it off this PC. Its settings and projects stay: this one goes on with them.
         public static string Retire()

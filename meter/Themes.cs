@@ -192,8 +192,12 @@ namespace ClaudeMeter
             return new PointF(cx + (float)Math.Cos(angle) * r, cy + (float)Math.Sin(angle) * r);
         }
 
+        // While this is set, metal is drawn in one tone: the light is added afterwards, so that a rim can turn under it.
+        public static bool OneTone;
+
         static LinearGradientBrush Shine(float cx, float cy, float r, Color light, Color dark)
         {
+            if (OneTone) light = dark = Painter.Blend(light, dark, 0.5f);
             return new LinearGradientBrush(new RectangleF(cx - r - 1, cy - r - 1, 2 * r + 2, 2 * r + 2), light, dark, 65f);
         }
 

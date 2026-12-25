@@ -57,13 +57,14 @@ class T{
   var ps=new System.Collections.Generic.List<Project>{new Project{Name="Claude Meter",Percent=80,Done=8,Total=10},new Project{Name="Red Seal study hub and exams",Percent=35},new Project{Name="Website",Percent=100},new Project{Name="Fix login",State="WAITING"},new Project{Name="site",State="WORKING"}};
   int bw=0;for(int i=0;i<5;i++)foreach(bool sm in new[]{false,true}){var pv=new View{State=State.Ready,Report=r,Now=now,Projects=ps,ProjectAt=i,Compact=sm};var pb=Painter.Draw(pv,2,out x,out y);if(!sm){if(i>0)Eq(pb.Width,bw,"steady width");bw=pb.Width;}
    k("proj"+(sm?"s":"f")+i,pb);if(!sm)k("projt"+i,Painter.DrawStrip(pv,2,88));}
-  Eq(Theme.Named("nonsense"),Theme.All[0],"unknown theme");Eq(Theme.Named(null),Theme.All[0],"no theme");
+  Eq(Theme.Named("nonsense").Name,"Hey Claude","unknown theme");Eq(Theme.Named(null).Name,"Hey Claude","no theme");Eq(Theme.All[1].Name,"Hey Claude Light","second theme");Eq(new Settings().Theme,"Hey Claude","default theme");
+  var pages=new System.Collections.Generic.List<string>();foreach(Theme th in Theme.All)if(!pages.Contains(th.Set))pages.Add(th.Set);Eq(string.Join(",",pages),"Hey Claude,Imperium,More 40K,Anime","pages");Eq(Theme.All.FindAll(q=>q.Clean).Count,2,"clean themes");
   foreach(Theme th in Theme.All){Theme.Now=Theme.Named(th.Name);Eq(Theme.Now,th,"theme "+th.Name);string n=th.Name.Replace(" ","").ToLower();
    k("theme_"+n+"_bar",Painter.Draw(new View{State=State.Ready,Report=r,Now=now},2,out x,out y));
    k("theme_"+n+"_strip",Painter.DrawStrip(new View{State=State.Ready,Report=r,Now=now},2,88));k("theme_"+n+"_strip1",Painter.DrawStrip(new View{State=State.Ready,Report=r,Now=now},1,44));
    k("theme_"+n+"_note",Painter.DrawNotice("Weekly usage is running low",new[]{"24% left. Resets in 3d 4h."},2));
    k("theme_"+n+"_icon",Painter.IconImage(16,0.5));k("theme_"+n+"_dial",Painter.IconImage(256,0.6));}
-  Theme.Now=Theme.All[0];Eq(Theme.All.Count,22,"themes");Eq(Theme.All.FindAll(q=>q.Set=="Anime").Count,7,"anime");
+  Theme.Now=Theme.All[0];Eq(Theme.All.Count,24,"themes");Eq(Theme.All.FindAll(q=>q.Set=="Anime").Count,7,"anime");
   var names=new System.Collections.Generic.HashSet<string>();foreach(Theme th in Theme.All)Eq(names.Add(th.Name),true,"name twice "+th.Name);
   foreach(bool sm in new[]{false,true})foreach(float cl in new[]{0f,0.5f,1f}){var cv=new View{State=State.Ready,Report=r,Now=now,Compact=sm,Clear=cl};var cb=Painter.Draw(cv,1,out x,out y);
    int pa=cb.GetPixel(cb.Width-32-34,16).A;Eq(cl==0?pa==255:cl==1?pa>=3&&pa<=6:pa>120&&pa<136,true,"plate alpha "+pa+" at "+cl);Eq((int)cb.GetPixel(31,31).A,255,"dial stays");k("clear"+(sm?"s":"f")+(int)(cl*100),cb);
@@ -74,6 +75,27 @@ class T{
    using(var sc=Painter.Build(new View{State=State.Ready,Report=r,Now=now},1.5f,out x,out y)){Eq(differ(sc.Render(-1),sc.Render(-1)),0,"still "+th.Name);Eq(differ(sc.Render(7),sc.Render(7)),0,"steady "+th.Name);Eq(differ(sc.Render(7),sc.Render(7.4))>60,true,"moves "+th.Name);
     foreach(double q in new[]{0,1e4,3e7})sc.Render(q).Dispose();k("move_"+n+"_bar",sc.Render(8.3));}
    using(var sc=Painter.BuildStrip(new View{State=State.Ready,Report=r,Now=now},44))k("move_"+n+"_strip",sc.Render(8.3));}
+  // The voice moves the ribbon, and it calms down again.
+  Theme.Now=Theme.All[0];using(var sc=Painter.Build(new View{State=State.Ready,Report=r,Now=now},1.5f,out x,out y)){Mover.Level=0;for(int i=0;i<60;i++)Mover.Listen(0.05);Eq(Mover.Loud,false,"quiet");int slow=Mover.Pause(sc,5);var calm=sc.Render(7);
+   Mover.Level=0.9f;for(int i=0;i<40;i++)Mover.Listen(0.05);Eq(Mover.Loud,true,"loud");Eq(Mover.Pause(sc,5)<slow,true,"more pictures while it talks");var talk=sc.Render(7);talk.Save(Path.Combine(a[0],"level.png"),ImageFormat.Png);int far=differ(calm,talk);Eq(far>4000,true,"the voice moves the ribbon "+far);
+   Mover.Level=5;Mover.Listen(1);sc.Render(7).Dispose();Mover.Level=-3;Mover.Listen(double.NaN);Mover.Listen(-9);sc.Render(7).Dispose();Mover.Level=0;for(int i=0;i<80;i++)Mover.Listen(0.05);Eq(Mover.Loud,false,"quiet again");}
+  // Numbers run to their new value, and the ring follows.
+  Func<double,View> used=u=>new View{State=State.Ready,Now=now,Report=new Report{Limits=new System.Collections.Generic.List<Limit>{new Limit{Kind="weekly_all",Name="Weekly",Used=u,ResetsAt=now.AddDays(3)}}}};
+  using(var fl=new Flow()){Func<View,double> says=q=>q.Used(q.Report.Limits[0]);Eq(says(fl.At(used(10),5,false)),10.0,"the first number is there at once");Eq(fl.Busy,false,"nothing runs");
+   double n0=says(fl.At(used(60),8,false)),n1=says(fl.At(used(60),8.3,false)),n2=says(fl.At(used(60),8.6,false));Eq(n0==10&&n1>20&&n1<n2&&n2<60,true,"it runs "+n0+" "+n1+" "+n2);Eq(fl.Busy,true,"runs");
+   using(var sc=Painter.Build(fl.At(used(60),8.6,false),1,out x,out y)){double ring=sc.Left;Eq(Math.Abs(ring-(1-n2/100))<0.001,true,"the ring follows");int steps=0;for(double q=8.6;q<9.2;q+=0.01)if(fl.Step(sc,q))steps++;Eq(steps>0&&steps<60,true,"new letters only for a new number "+steps);Eq(fl.Busy,false,"arrived");}
+   Eq(says(fl.At(used(60),9.5,false)),60.0,"arrived at");Eq(says(fl.At(used(20),10,true)),20.0,"at once when nothing may move");
+   fl.At(new View{State=State.Loading,Now=now},11,false);Eq(says(fl.At(used(77),12,false)),77.0,"after a pause it starts anew");}
+  // One theme melts into the next, also when the new bar is narrower.
+  using(var fl=new Flow()){Func<string,Scene> bar=q=>{Theme.Now=Theme.Named(q);return Painter.Build(new View{State=State.Ready,Report=r,Now=now},1,out x,out y);};
+   using(var one=bar("Imperium"))using(var two=bar("Hidden Leaf")){Eq(one.Size.Width>two.Size.Width,true,"widths differ");fl.Leave(one,5);Eq(fl.Busy,true,"melts");Eq(differ(fl.Paint(two,5).Copy(),one.Render(5)),0,"starts as the old one");
+    var half=fl.Paint(two,5.35).Copy();Eq(half.Width,one.Size.Width,"as wide as the wider one");half.Save(Path.Combine(a[0],"melt.png"),ImageFormat.Png);Eq(differ((Bitmap)half.Clone(),one.Render(5))>9000,true,"half way");half.Dispose();Eq(differ(fl.Paint(two,6).Copy(),two.Render(6)),0,"ends as the new one");Eq(fl.Busy,false,"melted");
+    fl.Leave(two,7);Eq(differ(fl.Paint(one,7).Copy(),one.Render(7))>9000,true,"and back");Eq(differ(fl.Paint(one,-1).Copy(),one.Render(-1)),0,"no melting when nothing may move");}}
+  // Many pictures take no more memory than a few, and nothing is drawn outside the plate.
+  foreach(string q in new[]{"Hey Claude","Imperial Fists","Demon Slayer","Adeptus Mechanicus"}){Theme.Now=Theme.Named(q);using(var sc=Painter.Build(new View{State=State.Ready,Report=r,Now=now},1,out x,out y)){for(int i=0;i<20;i++)sc.Paint(i);long mem=GC.GetTotalMemory(true);for(int i=0;i<400;i++)sc.Paint(20+i*0.03);mem=GC.GetTotalMemory(true)-mem;Eq(mem<300000,true,"memory "+q+" "+mem);
+    int spill=0;var still=sc.Render(-1);for(double q2=0;q2<30;q2+=1.7)using(var b=sc.Render(q2))for(int i=0;i<b.Width;i+=3)for(int j=0;j<b.Height;j++)if((j<sc.Plate.Top-1||j>sc.Plate.Bottom+1)&&i>62&&i<b.Width-64&&b.GetPixel(i,j)!=still.GetPixel(i,j))spill++;still.Dispose();Eq(spill,0,"outside the plate "+q);}}
+  // The cards of the theme window.
+  foreach(Theme th in Theme.All){Theme.Now=th;using(var sc=Painter.BuildCard(328,80,1,true))k("card_"+th.Name.Replace(" ","").ToLower(),sc.Render(6));}
   Theme.Now=Theme.All[0];var ts=new Settings{SwitchHours=5,ThemeSince=now.Ticks};
   Eq(MeterForm.ThemeIsDue(ts,now.AddHours(4.9)),false,"theme stays");Eq(MeterForm.ThemeIsDue(ts,now.AddHours(5)),true,"theme changes");Eq(MeterForm.ThemeIsDue(ts,now.AddHours(-1)),true,"clock set back");
   Eq(TransparencyForm.Whole(0),(byte)255,"solid");Eq(TransparencyForm.Whole(50),(byte)128,"half");Eq(TransparencyForm.Whole(100),(byte)26,"never gone");

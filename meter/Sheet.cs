@@ -15,6 +15,7 @@ namespace ClaudeMeter
         public readonly int W, H;
         public readonly int[] P;
         public readonly Bitmap Face; // the same picture, to draw on with GDI+
+        public int Left, Top, Right, Bottom; // shapes stay within these
         GCHandle pin;
         int[] runs; // where there is something to see: from, to, from, to
         static readonly List<Sheet> spare = new List<Sheet>(); // used again, because these are large
@@ -24,13 +25,16 @@ namespace ClaudeMeter
             W = w; H = h; P = new int[w * h];
             pin = GCHandle.Alloc(P, GCHandleType.Pinned);
             Face = new Bitmap(w, h, w * 4, PixelFormat.Format32bppPArgb, pin.AddrOfPinnedObject());
+            Within(0, 0, w, h);
         }
+
+        public void Within(int left, int top, int right, int bottom) { Left = Math.Max(0, left); Top = Math.Max(0, top); Right = Math.Min(W, right); Bottom = Math.Min(H, bottom); }
 
         // An empty picture of this size.
         public static Sheet Get(int w, int h)
         {
             for (int i = spare.Count - 1; i >= 0; i--)
-                if (spare[i].W == w && spare[i].H == h) { Sheet s = spare[i]; spare.RemoveAt(i); s.runs = null; Array.Clear(s.P, 0, s.P.Length); return s; }
+                if (spare[i].W == w && spare[i].H == h) { Sheet s = spare[i]; spare.RemoveAt(i); s.runs = null; s.Within(0, 0, w, h); Array.Clear(s.P, 0, s.P.Length); return s; }
             return new Sheet(w, h);
         }
 
@@ -69,6 +73,9 @@ namespace ClaudeMeter
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static int Part(int c, int k) { uint u = (uint)c, n = (uint)k; return (int)((u & 0xff00ff) * n >> 8 & 0xff00ff | (u >> 8 & 0xff00ff) * n & 0xff00ff00); }
 
+        // What a pixel becomes under so many 256ths of a colour.
+        public static int Blend(int below, int colour, int k) { return Mix(below, Part(colour, k)); }
+
         public static int Pre(Color c) { int a = c.A; return a << 24 | c.R * a / 255 << 16 | c.G * a / 255 << 8 | c.B * a / 255; }
 
         // Lays another picture of the same size on this one. It must not change any more after the first time.
@@ -86,18 +93,28 @@ namespace ClaudeMeter
                 for (int i = at[n], to = at[n + 1]; i < to; i++) { int c = s[i]; d[i] = (uint)c >= 0xff000000 ? c : Mix(d[i], c); }
         }
 
+        // The same for a picture that is used only once.
+        public void Lay(Sheet top)
+        {
+            int[] s = top.P, d = P;
+            for (int i = 0; i < s.Length; i++) { int c = s[i]; if (c != 0) d[i] = (uint)c >= 0xff000000 ? c : Mix(d[i], c); }
+        }
+
+        public void Under(int at, int colour) { if (colour != 0) P[at] = Mix(P[at], colour); }
+
         // Takes back what was drawn since: room says for each pixel how much of it may stay, 0 to 255.
-        public void Keep(Sheet before, byte[] room, int top, int bottom)
+        public void Keep(Sheet before, byte[] room)
         {
             int[] d = P, b = before.P;
-            for (int i = top * W, to = bottom * W; i < to; i++)
-            {
-                int now = d[i], was = b[i];
-                if (now == was) continue;
-                int k = room[i];
-                if (k == 255) continue;
-                d[i] = k == 0 ? was : Lean(was, now, k);
-            }
+            for (int y = Top; y < Bottom; y++)
+                for (int i = y * W + Left, to = y * W + Right; i < to; i++)
+                {
+                    int now = d[i], was = b[i];
+                    if (now == was) continue;
+                    int k = room[i];
+                    if (k == 255) continue;
+                    d[i] = k == 0 ? was : Lean(was, now, k);
+                }
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -130,7 +147,7 @@ namespace ClaudeMeter
             float c = (float)Math.Cos(turn), n = (float)Math.Sin(turn), gu = s.Grain / wide, gv = s.Grain / tall;
             float a = Math.Max(s.X, s.W - s.X) / Math.Abs(gu), b = Math.Max(s.Y, s.H - s.Y) / Math.Abs(gv);
             float ex = Math.Abs(c) * a + Math.Abs(n) * b, ey = Math.Abs(n) * a + Math.Abs(c) * b;
-            int x0 = Math.Max(0, (int)Math.Floor(x - ex)), x1 = Math.Min(W, (int)Math.Ceiling(x + ex)), y0 = Math.Max(0, (int)Math.Floor(y - ey)), y1 = Math.Min(H, (int)Math.Ceiling(y + ey));
+            int x0 = Math.Max(Left, (int)Math.Floor(x - ex)), x1 = Math.Min(Right, (int)Math.Ceiling(x + ex)), y0 = Math.Max(Top, (int)Math.Floor(y - ey)), y1 = Math.Min(Bottom, (int)Math.Ceiling(y + ey));
             if (x0 >= x1 || y0 >= y1) return;
             int du = (int)(c * gu * 65536), dv = (int)(-n * gv * 65536), sw = s.W, lastU = sw - 1, lastV = s.H - 1;
             int[] from = s.P, d = P;
@@ -155,11 +172,54 @@ namespace ClaudeMeter
             }
         }
 
+        // Puts the dial's rim on, turned, while the light keeps falling on it from the same side. Nothing is drawn within hole of its middle.
+        public void Turned(Sprite s, float x, float y, double turn, int[] lamp, float gain, float hole)
+        {
+            float c = (float)Math.Cos(turn) * s.Grain, n = (float)Math.Sin(turn) * s.Grain, reach = Math.Max(s.X, s.Y) / s.Grain, side = 64 / (2 * reach * 1.329f);
+            int x0 = Math.Max(0, (int)(x - reach)), x1 = Math.Min(W, (int)(x + reach) + 1), y0 = Math.Max(0, (int)(y - reach)), y1 = Math.Min(H, (int)(y + reach) + 1), sw = s.W, lastU = sw - 1, lastV = s.H - 1;
+            int[] from = s.P;
+            uint bright = (uint)(gain * 256);
+            for (int py = y0; py < y1; py++)
+                for (int px = x0; px < x1; px++)
+                {
+                    float fx = px + 0.5f - x, fy = py + 0.5f - y;
+                    if (fx * fx + fy * fy < hole * hole) continue;
+                    int u = (int)((fx * c + fy * n + s.X - 0.5f) * 256), v = (int)((-fx * n + fy * c + s.Y - 0.5f) * 256), iu = u >> 8, iv = v >> 8;
+                    if ((uint)iu >= (uint)lastU || (uint)iv >= (uint)lastV) continue;
+                    int at = iv * sw + iu;
+                    uint p = (uint)from[at], q = (uint)from[at + 1], r = (uint)from[at + sw], t = (uint)from[at + sw + 1];
+                    if ((p | q | r | t) == 0) continue;
+                    uint fu = (uint)u & 255, fv = (uint)v & 255, w3 = fu * fv >> 8, w1 = fu - w3, w2 = fv - w3, w0 = 256 - fu - fv + w3;
+                    uint rb = ((p & 0xff00ff) * w0 + (q & 0xff00ff) * w1 + (r & 0xff00ff) * w2 + (t & 0xff00ff) * w3) >> 8 & 0xff00ff;
+                    uint ag = ((p >> 8 & 0xff00ff) * w0 + (q >> 8 & 0xff00ff) * w1 + (r >> 8 & 0xff00ff) * w2 + (t >> 8 & 0xff00ff) * w3) >> 8 & 0xff00ff;
+                    int lit = (int)((fx * 0.4226f + fy * 0.9063f) * side) + 32;
+                    lit = (lit < 0 ? 0 : lit > 63 ? 63 : lit) * 3;
+                    uint alpha = ag >> 16, red = (rb >> 16) * (uint)lamp[lit] >> 8, green = (ag & 255) * (uint)lamp[lit + 1] >> 8, blue = (rb & 255) * (uint)lamp[lit + 2] >> 8;
+                    red = red * bright >> 8; green = green * bright >> 8; blue = blue * bright >> 8;
+                    if (red > alpha) red = alpha; if (green > alpha) green = alpha; if (blue > alpha) blue = alpha;
+                    int over = (int)(alpha << 24 | red << 16 | green << 8 | blue), i = py * W + px;
+                    P[i] = alpha == 255 ? over : Mix(P[i], over);
+                }
+        }
+
+        // The light for that: from one colour on the lit side to another in the shade, for a rim that was drawn in the mean of the two.
+        public static int[] Lamp(Color light, Color dark)
+        {
+            var lamp = new int[64 * 3];
+            for (int i = 0; i < 64; i++)
+                for (int c = 0; c < 3; c++)
+                {
+                    float a = c == 0 ? light.R : c == 1 ? light.G : light.B, b = c == 0 ? dark.R : c == 1 ? dark.G : dark.B;
+                    lamp[i * 3 + c] = (int)(256 * (a + (b - a) * i / 63f) / Math.Max(1, (a + b) / 2));
+                }
+            return lamp;
+        }
+
         // A soft round spot. hard: how much of its middle is solid, 0 to 1.
         public void Spot(float x, float y, float r, int colour, float shown, float hard = 0, bool light = true)
         {
             if (shown <= 0.004f || r <= 0.2f) return;
-            int x0 = Math.Max(0, (int)(x - r)), x1 = Math.Min(W, (int)(x + r) + 2), y0 = Math.Max(0, (int)(y - r)), y1 = Math.Min(H, (int)(y + r) + 2);
+            int x0 = Math.Max(Left, (int)(x - r)), x1 = Math.Min(Right, (int)(x + r) + 2), y0 = Math.Max(Top, (int)(y - r)), y1 = Math.Min(Bottom, (int)(y + r) + 2);
             float one = 1 / (r * r), k = shown * 256, open = 1 / Math.Max(0.02f, 1 - hard);
             for (int py = y0; py < y1; py++)
             {
@@ -183,6 +243,10 @@ namespace ClaudeMeter
             int k = part >= 1 ? 256 : (int)(part * 256);
             if (k > 0) P[at] = Mix(P[at], Part(colour, k));
         }
+
+        // The same with k in 256ths.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void Lay(int at, int colour, int k) { if (k > 0) P[at] = Mix(P[at], Part(colour, k)); }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Shine(int at, int colour, int k) { if (k > 0) P[at] = Add(P[at], Part(colour, k > 256 ? 256 : k)); }
@@ -243,6 +307,27 @@ namespace ClaudeMeter
         // The same shape on both sides of its middle.
         public static Sprite Make(float reach, float scale, float grain, Action<Graphics> draw, float soft = 0) { return Make(reach, reach, reach, reach, scale, grain, draw, soft); }
 
+        // Crisper edges, for what lies still or turns slowly.
+        public Sprite Sharpen(float much)
+        {
+            var next = (int[])P.Clone();
+            for (int y = 2; y < H - 2; y++)
+                for (int x = 2; x < W - 2; x++)
+                {
+                    int at = y * W + x, a = P[at] >> 24 & 255, all = a << 24;
+                    if (a == 0) continue;
+                    for (int shift = 0; shift < 24; shift += 8)
+                    {
+                        int c = P[at] >> shift & 255;
+                        float around = ((P[at - 2] >> shift & 255) + (P[at + 2] >> shift & 255) + (P[at - 2 * W] >> shift & 255) + (P[at + 2 * W] >> shift & 255)) / 4f;
+                        all |= (int)Math.Max(0, Math.Min(a, c + much * (c - around))) << shift;
+                    }
+                    next[at] = all;
+                }
+            P = next;
+            return this;
+        }
+
         void Blur(int r)
         {
             var next = new int[P.Length];
@@ -264,6 +349,58 @@ namespace ClaudeMeter
                     }
                 int[] old = P; P = next; next = old;
             }
+        }
+    }
+
+    // Shows a sheet as a whole window with soft edges, through one lasting piece of Windows' own memory, so that a picture costs no more than copying it.
+    sealed class Pane : IDisposable
+    {
+        [StructLayout(LayoutKind.Sequential)] struct Spot { public int X, Y; }
+        [StructLayout(LayoutKind.Sequential, Pack = 1)] struct Blend { public byte Op, Flags, Alpha, Format; }
+        [StructLayout(LayoutKind.Sequential)] struct Header { public int Size, Width, Height; public short Planes, Bits; public int Packing, Bytes, PerX, PerY, Used, Important, Colour; }
+
+        [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr window);
+        [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr window, IntPtr dc);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr what);
+        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr what);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc, ref Header info, int usage, out IntPtr bits, IntPtr section, int offset);
+        [DllImport("user32.dll", SetLastError = true)] static extern bool UpdateLayeredWindow(IntPtr window, IntPtr screen, ref Spot at, ref Spot size, IntPtr from, ref Spot start, int key, ref Blend blend, int flags);
+
+        IntPtr dc, image, before, bits;
+        int w, h;
+
+        public void Show(IntPtr window, Sheet s, Point at, byte alpha)
+        {
+            IntPtr screen = GetDC(IntPtr.Zero);
+            try
+            {
+                if (image == IntPtr.Zero || w != s.W || h != s.H)
+                {
+                    Dispose();
+                    var info = new Header { Size = 40, Width = s.W, Height = -s.H /* from the top down */, Planes = 1, Bits = 32 };
+                    dc = CreateCompatibleDC(screen);
+                    image = CreateDIBSection(screen, ref info, 0, out bits, IntPtr.Zero, 0);
+                    if (image == IntPtr.Zero) { Dispose(); return; }
+                    before = SelectObject(dc, image);
+                    w = s.W; h = s.H;
+                }
+                Marshal.Copy(s.P, 0, bits, s.P.Length);
+                var pos = new Spot { X = at.X, Y = at.Y };
+                var size = new Spot { X = w, Y = h };
+                var start = new Spot();
+                var blend = new Blend { Alpha = alpha, Format = 1 };
+                UpdateLayeredWindow(window, screen, ref pos, ref size, dc, ref start, 0, ref blend, 2);
+            }
+            finally { ReleaseDC(IntPtr.Zero, screen); }
+        }
+
+        public void Dispose()
+        {
+            if (image != IntPtr.Zero) { SelectObject(dc, before); DeleteObject(image); }
+            if (dc != IntPtr.Zero) DeleteDC(dc);
+            dc = image = before = bits = IntPtr.Zero;
         }
     }
 }

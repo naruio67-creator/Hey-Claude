@@ -736,9 +736,9 @@ function Mind-Front($since) {
 
 # ---- moving around in Claude ----
 function Quit { [Bar]::Cancelled -or $script:asked -or ($script:starting -and $script:leftText -and (Asked-Already)) }
-$looked = ''; $starting = $false; function Asked-Already { # the question about how much is left, while Claude is still getting ready
+$looked = ''; $askedIn = 'bar'; $starting = $false; function Asked-Already { # the question about how much is left, while Claude is still getting ready
   if (-not [Hc]::Words -or [Hc]::WordsAgo -lt $(if ([Hc]::WordsGood) { 550 } else { 1600 })) { return $false }
-  $w = [Hc]::Words; if ($w -eq $script:looked) { return $false }; $script:looked = $w; $script:asked = Asks-Left $w $true; return $script:asked
+  $w = [Hc]::Words; if ($w -eq $script:looked) { return $false }; $script:looked = $w; $script:asked = Asks-Left $w $true; if ($script:asked) { Show-Left $script:askedIn $w }; return $script:asked
 }
 function Wait-Page($h, $test, $ms) {
   $c = [Diagnostics.Stopwatch]::StartNew()
@@ -783,7 +783,9 @@ function Find-Claude($want) {
   if ($want -and $want -notlike 'full*') { $hid = @(Claude-Windows | Where-Object { -not $_.Visible -and $_.Title -match 'Claude$' -and $_.Area -gt 90000 }) | Select-Object -First 1; if ($hid -and [Hc]::Veil($hid.Handle)) { $script:wasAway = $true } }
   try { Open-Link $go } catch { Uncover-All; return $null }; $c = [Diagnostics.Stopwatch]::StartNew()   # no Claude on this PC
   while ($c.ElapsedMilliseconds -lt 45000) { if (Quit) { # it is still coming up: wait for it, so it can be put away again before anyone sees it
-      if ($hid) { while ($c.ElapsedMilliseconds -lt 8000 -and -not [Hc]::Urgent -and -not (Claude-Main)) { Start-Sleep -Milliseconds 100 }; Start-Sleep -Milliseconds 300; Let-Go $hid.Handle }; return $null }
+      if ($hid) { while ($c.ElapsedMilliseconds -lt 8000 -and -not [Hc]::Urgent -and -not (Claude-Main)) { Start-Sleep -Milliseconds 100 }; Start-Sleep -Milliseconds 300; Let-Go $hid.Handle }
+      else { $f = [Hc]::Foreground(); while ($c.ElapsedMilliseconds -lt 15000 -and -not [Hc]::Urgent) { $w = Claude-Main; if ($w) { [Hc]::Tuck($w.Handle); if ([Hc]::Foreground() -ne $f) { [void][Hc]::Back($f, $w.Handle) }; Start-Sleep -Milliseconds 400; $w = Claude-Main; if ($w -and -not [Hc]::Iconic($w.Handle)) { [Hc]::Tuck($w.Handle) }; break }; Start-Sleep -Milliseconds 50 } }
+      return $null }
     Start-Sleep -Milliseconds 120; $w = Claude-Main; if ($w) { if ($hid -and $hid.Handle -ne $w.Handle) { [Hc]::Unveil($hid.Handle, [IntPtr]::Zero); $script:wasAway = $false }; return $w.Handle } }
   $script:wasAway = $false; Uncover-All; return $null
 }
@@ -794,7 +796,10 @@ $unsure = 0
 function Start-Voice($h, $ms) { # presses the voice button and waits until Claude listens. Says how it went.
   $c = [Diagnostics.Stopwatch]::StartNew(); $presses = 0; $at = 0; $b = @(); $mic = 0; $stop = 0; $listen = 0; $mute = $false; $muteAt = 0; $again = 0; $known = @{}; $menu = $false; $hidden = 0; $late = $(if ($script:unsure) { 1500 } else { 3500 }); [Sound]::Follow(@(Claude-Ids)); [Sound]::Mark()
   while ($c.ElapsedMilliseconds -lt $ms) {
-    Hold-Back; if (Quit) { return @{ how = 'quit'; names = ''; mute = $mute } }
+    Hold-Back; if (Quit) { # pressed, but not showing yet? It is about to come on: wait for that, so that it can be hung up. Otherwise Claude's microphone stays on out of sight
+      if ($presses -and -not $mic) { for ($i = 0; $i -lt 28; $i++) { Hold-Back; try { if (Voice-On @(Buttons $h)) { break } } catch { }; Start-Sleep -Milliseconds 100 } }
+      return @{ how = 'quit'; names = ''; mute = $mute }
+    }
     try { $b = @(Buttons $h $isPressable) } catch { Start-Sleep -Milliseconds 200; continue }
     if (Voice-On $b) {
       $n = $c.ElapsedMilliseconds; if (-not $mic) { $mic = $n }
@@ -960,7 +965,7 @@ function End-Talk($why, $again) {
   if (-not $again) { [Bar]::Hide() }; [Bar]::Left(-1); [Sound]::Rest()
   $used = [bool]$(if ($t.typed) { $t.sent } else { $t.said }); if ($used -and -not $t.kept) { $t.kept = Remember $t.h }
   if (-not $t.typed) { Say 'note' ('messages found: ' + $t.how + '; answers shown: ' + $t.shown + '; heard Claude: ' + $t.heard + '; its first sound: ' + [Sound]::First + ' ms after the press'); $ok = Hang-Up $t.h }
-  Say 'ended' $why
+  $script:hungUp = $ok; Say 'ended' $why
   if ($used -and -not $t.kept) { if ($again) { $script:owe = $t.h } else { [void](Keep-Chat $t.h 4000) } }   # closed quickly? The chat still counts as your last one
   if (-not $ok) { Stage-Off $true; Message 'I could not hang up. Press Stop in Claude.' 9000 }      # never leave a live microphone out of sight
   elseif (-not $again) { Stage-Off $false }
@@ -979,7 +984,7 @@ function Mind-Chat($t, $now) { if (-not $t.kept -and $now - $t.keptAt -gt 500) {
 $loud = ''; function Keep-Loud { try { $r = [Sound]::Loud(@(Get-Process -Name 'Hey Claude' -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.Id })) } catch { $r = 'failed' }; if ($r -ne $script:loud) { $script:loud = $r; Say 'note' ('chimes kept at full volume: ' + $r) } }
 function Begin-Voice($mode, $view, $skipFull, $pad) {
   if ($skipFull) { $f = [Hc]::FullScreen(); if ($f) { Say 'skip' $f.Trim(); return } }
-  $script:asked = $false; $script:looked = ''; $script:starting = $true; Say 'go' ''; $c = [Diagnostics.Stopwatch]::StartNew(); $full = $view -eq 'full'
+  $script:asked = $false; $script:looked = ''; $script:askedIn = $view; $script:starting = $true; Say 'go' ''; $c = [Diagnostics.Stopwatch]::StartNew(); $full = $view -eq 'full'
   if ($view -eq 'bar') { [Bar]::Show(); [Bar]::State('open') } else { [Bar]::Quiet() }
   $fore = [Hc]::Foreground(); $w = Claude-Main; $h = $(if ($w) { $w.Handle } else { $null }); $b = @(); $opened = -not $h
   if ($h) {
@@ -989,7 +994,7 @@ function Begin-Voice($mode, $view, $skipFull, $pad) {
       $m = Pick $b $mutedNames $null; if ($m) { try { Press $m } catch { } }
       Say 'already' ''; if ($full) { [void][Hc]::Front($h) } elseif ($view -eq 'bar') { Message 'You are already in a voice chat with Claude. Press Stop there first.' 5000 }; return
     }
-  } else { $h = Find-Claude $(if ($full) { 'full' } else { $mode }); if (-not $h) { [Bar]::Hide(); if ($script:asked) { $script:asked = $false; Show-Left $view ([Hc]::Words); [Hc]::NoWords(); Say 'ended' 'you asked how much is left' } elseif (Quit) { Say 'ended' 'closed before it started' } else { Say 'nowindow' ''; Message 'I could not find Claude. Open the Claude app and sign in, then try again.' 7000 }; return }; [Hc]::WakeAccessibility($h); $b = @() }
+  } else { $h = Find-Claude $(if ($full) { 'full' } else { $mode }); if (-not $h) { if ($script:asked) { $script:asked = $false; [Hc]::NoWords(); Say 'ended' 'you asked how much is left'; return }; [Bar]::Hide(); if (Quit) { Say 'ended' 'closed before it started' } else { Say 'nowindow' ''; Message 'I could not find Claude. Open the Claude app and sign in, then try again.' 7000 }; return }; [Hc]::WakeAccessibility($h); $b = @() }
   if ($full) { if ($script:stage) { Stage-Off $true }; [void][Hc]::Front($h) } else {
     Stage-On $h $fore $opened
     if ($stage.held -and $view -eq 'bar' -and -not $stage.keep) { $stage.before = [Bar]::Handle; [void][Hc]::Front([Bar]::Handle); $stage.held = [Hc]::Foreground() -eq $h }   # Claude was in front: the pop-up takes the keyboard, so nothing lands in a hidden window
@@ -1002,9 +1007,10 @@ function Begin-Voice($mode, $view, $skipFull, $pad) {
     $got = Start-Voice $h 14000
   } finally { [Hc]::HoldFront($false); Hold-Back }
   if ($got.how -eq 'on' -or $got.how -eq 'pressed') { $script:hot = $true }
-  if ($script:asked) { $q = [Hc]::Words; [Hc]::NoWords(); if ($view -ne 'quiet') { Show-Left $view $q } else { Say 'left' $view }; [void](Hang-Up $h); Say 'ended' 'you asked how much is left'; Stage-Off $false; $script:asked = $false; return }
-  if (Quit) { [void][Bar]::TakeClick(); [void](Hang-Up $h); Say 'ended' 'closed before it started'; Stage-Off $false; return }
-  if ($got.how -ne 'on') { if ($got.how -eq 'pressed') { [void](Hang-Up $h) }; $m = Limit-Seen $h; if ($got.how -eq 'asks' -and -not $m) { Say 'asks' $got.names; Stage-Off $false; [Bar]::You('', $false); Message 'Claude shows a message that needs you first. Press the arrow to open Claude.' 15000; return }; [Bar]::Hide(); Stage-Off $false; if ($m) { Limited $m } else { Say $got.how $got.names }; return }
+  $cut = Quit   # looked at once: the question can be understood in this very moment
+  if ($script:asked) { $script:asked = $false; [Hc]::NoWords(); $ok = Hang-Up $h; Say 'ended' 'you asked how much is left'; if ($ok) { Stage-Off $false } else { Stage-Off $true; Message 'I could not hang up. Press Stop in Claude.' 9000 }; return }
+  if ($cut) { [void][Bar]::TakeClick(); [void](Hang-Up $h); Say 'ended' 'closed before it started'; Stage-Off $false; return }
+  if ($got.how -ne 'on') { if ($got.how -eq 'pressed') { [void](Hang-Up $h) }; $m = Limit-Seen $h; if ($got.how -eq 'asks' -and -not $m) { Say 'asks' $got.names; Stage-Off $false; [Bar]::Show(); [Bar]::State('ask'); $script:lone = (Now) + 15000; $script:needs = $h; return }; [Bar]::Hide(); Stage-Off $false; if ($m) { Limited $m } else { Say $got.how $got.names }; return }
   $early = $got.mute -or (Said-Enough ([Hc]::Words)); if (-not $early) { Keep-Loud; Start-Sleep -Milliseconds $(if ($got.sure) { 120 } else { [Math]::Max(500, $pad) }); $early = Said-Enough ([Hc]::Words) }
   $script:starting = $false; $script:talk = New-Talk $h $view; $script:talk.early = $early; $script:talk.mute = $got.mute; $script:talk.sure = $got.sure; [Bar]::State('listen'); if ($early) { [Bar]::You(([Hc]::Words), $true) }; if ($mode -ne 'new' -and $script:lost) { [Bar]::Hint('I could not open your last chat, so this is a new one') }
   if (-not $early -and [Hc]::Words) { Guess-Words ([Hc]::Words) }
@@ -1055,14 +1061,14 @@ function Order-In($text) { # which order this is, if it is one: new, back, end (
   return ''
 }
 # "Go back to the last conversation": the newest chat used here before the one on screen
-$chats = New-Object Collections.ArrayList
+$chats = New-Object Collections.ArrayList; $hungUp = $true; $needs = $null
 function Note-Chat($u) { if (Is-Chat $u) { $chats.Remove($u); $chats.Insert(0, $u); while ($chats.Count -gt 12) { $chats.RemoveAt($chats.Count - 1) } } }
 function Chat-Before($now) { foreach ($u in $chats) { if ($u -ne $now) { return $u } }; return '' }
 # You are done, and the careful version is there. If that one does not come, the rough one has to do.
 $ears = $false
 function Said-All { $a = [Hc]::WordsAgo; return $a -ge $(if ([Hc]::WordsGood) { 900 } elseif ($script:ears) { 3000 } else { 900 }) }
 function Do-Order($t, $text) { # true when that was it for this conversation
-  $first = $t.first1; $t.first1 = $false; if (Asks-Left $text $first) { [Hc]::NoWords(); $v = $t.view; End-Talk 'you asked how much is left' $true; Stage-Off $false; Show-Left $v $text; return $true }
+  $first = $t.first1; $t.first1 = $false; if (Asks-Left $text $first) { [Hc]::NoWords(); Show-Left $t.view $text; End-Talk 'you asked how much is left' $true; if ($script:hungUp) { Stage-Off $false }; return $true }
   $order = Order-In $text; $t.bye = $order -eq 'bye'
   if ($order) { [Hc]::NoWords() }
   if ($order -eq 'new') { $script:anew = 'new', $t.view; End-Talk 'you asked for a new chat' $true; return $true }
@@ -1322,7 +1328,7 @@ function Obey($line) {
   $a = $line.Trim().Split(' '); $script:starting = $false
   switch ($a[0]) {
     'wake' { # wake <new|current> <skipfull|no> <bar|quiet|full> <type|talk> <pad>
-      $script:lastWake = $a; $script:lone = 0; $script:only = 0
+      $script:lastWake = $a; $script:lone = 0; $script:only = 0; $script:needs = $null
       if ($script:talk) { $b4 = $script:talk.before; $own = $script:talk.h; End-Talk 'cut off' $true; if ($b4 -and $b4 -ne $own -and $b4 -ne [Bar]::Handle -and [Hc]::Shown($b4)) { [void][Hc]::Front($b4) } }
       if ($a[4] -eq 'type') { Begin-Typing $a[1] $a[3] ($a[2] -eq 'skipfull') }
       else { $pad = 700; if ($a.Count -gt 5) { $pad = [Math]::Max(200, [Math]::Min(2000, [int]$a[5])) }; Begin-Voice $a[1] $a[3] ($a[2] -eq 'skipfull') $pad }
@@ -1376,10 +1382,10 @@ while (-not [Hc]::Closed) {
     if ($talk) { if ($talk.typed) { Follow-Typed } else { Follow-Voice } }
     else {
       if ($stage) { Stage-Off $false }
-      $k = [Bar]::TakeClick(); if ($k -eq 'open' -and $lastChat) { [Bar]::Hide(); $h = Find-Claude 'full'; if ($h) { [void][Hc]::Front($h); if ((Page-Url $h) -ne $lastChat) { Open-Link $lastChat } } }
+      $k = [Bar]::TakeClick(); if ($k -eq 'open' -and $needs) { [Bar]::Hide(); [void][Hc]::Front($needs); $needs = $null } elseif ($k -eq 'open' -and $lastChat) { [Bar]::Hide(); $h = Find-Claude 'full'; if ($h) { [void][Hc]::Front($h); if ((Page-Url $h) -ne $lastChat) { Open-Link $lastChat } } }
       if ($watch) { $n = Now; if ($n - $watch.until -gt 0 -or -not [Hc]::Alive($watch.h)) { $watch = $null } elseif ($n - $watch.next -gt 0) { $watch.next = $n + 2500
           try { if ((Is-Chat (Page-Url $watch.h)) -and (Read-Chat $watch.h).how -in 1, 2, 3) { [void](Remember $watch.h); $watch = $null } } catch { } } }
-      if ($lone -and (Now) - $lone -gt 0) { $lone = 0; [Bar]::Hide() }
+      if ($lone -and (Now) - $lone -gt 0) { $lone = 0; $needs = $null; [Bar]::Hide() }
       if ($only -and (Now) - $only -gt 0) { $only = 0; Say 'ended' 'nothing asked' }
     }
     if ($anew) { $how, $view = $anew; $anew = $null; $w = $lastWake; Begin-Voice $how $view $false $(if ($w.Count -gt 5) { [int]$w[5] } else { 700 }); if ($talk) { [Bar]::You('', $false); [Bar]::Hint($(if ($how -eq 'new') { 'New chat. Go ahead' } else { 'Back in your last chat. Go ahead' })) } }

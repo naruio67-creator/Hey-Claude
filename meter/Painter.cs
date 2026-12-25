@@ -107,8 +107,15 @@ namespace ClaudeMeter
             return Good;
         }
 
+        // While a number runs, its colour goes by what it shows.
+        static Color ColorFor(View v, Limit l)
+        {
+            double u = v.Used(l);
+            return Math.Abs(u - l.Used) < 0.5 ? ColorFor(l) : u >= 85 ? Bad : u >= 60 ? Warn : Good;
+        }
+
         // The numbers on the bar. While all is well a theme may have its own colour for them.
-        static Color DigitsFor(Limit l) { Color c = ColorFor(l); return c == Good && !Theme.Now.Digits.IsEmpty ? Theme.Now.Digits : c; }
+        static Color DigitsFor(View v, Limit l) { Color c = ColorFor(v, l); return c == Good && !Theme.Now.Digits.IsEmpty ? Theme.Now.Digits : c; }
 
         public static string Percent(Limit l, bool used) { return Percent(l.Used, used); }
 
@@ -173,9 +180,9 @@ namespace ClaudeMeter
                 bool known = !l.Expired(v.Now);
                 if (list.Count > 0 && !v.Compact) add(Look.Rivet, "", Brass, 10);
                 add(Look.Label, v.Compact ? l.Name.Substring(0, 1) : l.Name, Parchment, 6);
-                add(Look.Screen, known ? Percent(v.Used(l), v.ShowUsed) : "...", !known || v.Stale ? Asleep : DigitsFor(l),
+                add(Look.Screen, known ? Percent(v.Used(l), v.ShowUsed) : "...", !known || v.Stale ? Asleep : DigitsFor(v, l),
                     v.Compact || !main ? 10 : 6);
-                list[list.Count - 1].Low = known && !v.Stale && ColorFor(l) == Bad;
+                list[list.Count - 1].Low = known && !v.Stale && ColorFor(v, l) == Bad;
                 if (v.Compact || !main) continue;
                 bool reset = known && l.ResetsAt.HasValue;
                 add(Look.Quiet, v.ShowUsed ? "used" : "left", Faded, 10);
@@ -322,7 +329,7 @@ namespace ClaudeMeter
         }
 
         // Everything but the letters. It is kept, because it changes far less often than they do.
-        static Scene Layers(string key, int w, int h, float scale, float clear, RectangleF plate, PointF dial, float reach, Action<Graphics> screens, Action<Graphics> metal)
+        static Scene Layers(string key, int w, int h, float scale, float clear, RectangleF plate, PointF dial, float reach, Action<Graphics> screens, Action<Graphics> metal, int fine = 0)
         {
             Theme now = Theme.Now;
             key = now.Name + "|" + w + "|" + h + "|" + scale + "|" + clear + "|" + key;
@@ -332,18 +339,27 @@ namespace ClaudeMeter
                 using (var g = Graphics.FromImage(made.Below.Face))
                 {
                     var whole = new Rectangle(0, 0, w, h);
-                    using (var b = Layer(w, h, scale, 1 - clear, 0, q => IronPlate(q, plate))) g.DrawImage(b, whole);
-                    using (var b = Layer(w, h, scale, 1 - 0.45f * clear, 0, screens)) g.DrawImage(b, whole);
+                    using (var b = Layer(w, h, scale, 1 - clear, 0, q => IronPlate(q, plate), fine)) g.DrawImage(b, whole);
+                    if (screens != null) using (var b = Layer(w, h, scale, 1 - 0.45f * clear, 0, screens, fine)) g.DrawImage(b, whole);
                 }
                 using (var g = Graphics.FromImage(made.Metal.Face))
-                using (var b = Layer(w, h, scale, 1, scale < 1.6f ? 0.45f : 0.2f, q => { metal(q); Face(q, dial.X, dial.Y, reach); })) g.DrawImage(b, new Rectangle(0, 0, w, h));
+                using (var b = Layer(w, h, scale, 1, scale < 1.6f ? 0.45f : 0.2f, q => { if (metal != null) metal(q); if (!Mover.Turns(now.Rim)) Forge.DrawRim(q, dial.X, dial.Y, reach); Face(q, dial.X, dial.Y, reach, !now.Clean); }, fine)) g.DrawImage(b, new Rectangle(0, 0, w, h));
+                if (!now.Clean) made.FindEdge(plate, scale);
+                made.Inside = Inside(w, h, RectangleF.Inflate(plate, -2.4f, -2.4f), scale);
                 return made;
             });
-            Props props = Props.Find(now.Name + "|" + scale + "|" + w + "|" + reach, delegate
+            Props props = Props.Find(now.Name + "|" + scale + "|" + w + "|" + h + "|" + reach, delegate
             {
                 var made = new Props { Ring = MakeRing(w, h, dial.X * scale, dial.Y * scale, reach * scale) };
-                if (now.Rim != Rim.None) made.Rim = Sprite.Make(reach * 1.06f + 1, scale, 1, g => Forge.DrawRim(g, 0, 0, reach));
-                if (!now.Clean) made.Token = Sprite.Make(15, 15, 15, 40, scale, 1, g => Forge.DrawToken(g, 0, 0));
+                if (Mover.Turns(now.Rim))
+                {
+                    Forge.OneTone = true;
+                    try { made.Rim = Sprite.Make(reach * 1.05f + 0.5f, scale, 2, g => Forge.DrawRim(g, 0, 0, reach)).Sharpen(scale < 1.6f ? 0.7f : 0.4f); } finally { Forge.OneTone = false; }
+                    made.Lamp = Sheet.Lamp(now.TrimLight, now.TrimDark);
+                }
+                int left = (int)((dial.X - reach) * scale), top = (int)((dial.Y - reach) * scale), box = (int)(2 * reach * scale) + 2;
+                if (!now.Clean) using (var emblem = Layer(box, box, 1, 1, 0, g => { g.TranslateTransform(-left, -top); g.ScaleTransform(scale, scale); DrawEmblem(g, dial.X, dial.Y, reach); }, 2)) made.Ring.Behind(emblem, left, top);
+                made.Cast = Mover.Cast(now, scale);
                 return made;
             });
             var scene = new Scene { Stage = stage, Props = props, Front = Sheet.Get(w, h), Scale = scale, Clear = clear, Plate = plate, Theme = now, Dial = dial, Reach = reach };
@@ -351,45 +367,54 @@ namespace ClaudeMeter
             return scene;
         }
 
-        // Lays the letters on the metal, with a soft shadow under them, and works out where moving things may show: not outside the plate, and only faintly behind the words.
-        static void Finish(Scene scene, Sheet words)
+        // How far things may move at each pixel of the plate, before the words are there: not outside it, softly at its ends.
+        static byte[] Inside(int w, int h, RectangleF p, float s)
         {
-            int w = words.W, h = words.H;
-            float s = scene.Scale;
-            var soft = new byte[w * h];
-            for (int i = 0; i < soft.Length; i++) soft[i] = (byte)((uint)words.P[i] >> 24);
-            Blur(soft, w, h, Math.Max(1, (int)Math.Round(1.5f * s)));
-            Color dark = Theme.Now.Clean ? Theme.Now.PlateTop : Color.Black;
-            var shade = Sheet.Get(w, h);
-            for (int i = 0; i < soft.Length; i++)
-            {
-                int a = Theme.Now.Clean ? Math.Min(120, (int)soft[i]) : Math.Min(150, soft[i] * 2);
-                if (a > 6) shade.P[i] = Sheet.Pre(Color.FromArgb(a, dark));
-            }
-            scene.Front.Over(shade);
-            scene.Front.Over(words);
-            foreach (Scene.Low low in scene.Lows) low.Glow = Aglow(words, low.Box, s);
-            Blur(soft, w, h, Math.Max(1, (int)Math.Round(2.2f * s)));
             var room = new byte[w * h];
-            RectangleF p = RectangleF.Inflate(scene.Plate, -2.4f, -2.4f);
             float left = p.X * s, right = p.Right * s, top = p.Y * s, bottom = p.Bottom * s, round = Theme.Now.Clean ? p.Height / 2 * s : 4 * s;
             for (int y = Math.Max(0, (int)top); y < Math.Min(h, bottom); y++)
                 for (int x = Math.Max(0, (int)left); x < Math.Min(w, right); x++)
                 {
-                    // How deep inside the plate this pixel lies, with round corners.
                     float dx = Math.Max(0, Math.Max(left + round - x - 0.5f, x + 0.5f - right + round)), dy = Math.Max(0, Math.Max(top + round - y - 0.5f, y + 0.5f - bottom + round));
-                    float inside = dx > 0 && dy > 0 ? round - (float)Math.Sqrt(dx * dx + dy * dy) : round - Math.Max(dx, dy);
-                    if (inside <= 0) continue;
-                    float ends = Math.Min(1, Math.Min(x + 0.5f - left, right - x - 0.5f) / (14 * s));
-                    float much = Math.Min(1, inside / 1.5f) * ends * (1 - (Theme.Now.Clean ? 0.55f : 0.82f) * Math.Min(1, soft[y * w + x] / 70f));
-                    room[y * w + x] = (byte)(255 * much);
+                    float deep = dx > 0 && dy > 0 ? round - (float)Math.Sqrt(dx * dx + dy * dy) : round - Math.Max(dx, dy);
+                    if (deep > 0) room[y * w + x] = (byte)(255 * Math.Min(1, deep / 1.5f) * Math.Min(1, Math.Min(x + 0.5f - left, right - x - 0.5f) / (14 * s)));
                 }
+            return room;
+        }
+
+        // Lays the letters on the metal, with a soft shadow under them, and lets things show only faintly behind the words.
+        static void Finish(Scene scene, Sheet words)
+        {
+            int w = words.W, h = words.H;
+            float s = scene.Scale;
+            bool clean = Theme.Now.Clean;
+            int first = Math.Max(0, (int)(scene.Plate.Y * s) - 1), last = Math.Min(h, (int)(scene.Plate.Bottom * s) + 1), n = w * (last - first), from = first * w;
+            var soft = new byte[n];
+            for (int i = 0; i < n; i++) soft[i] = (byte)((uint)words.P[from + i] >> 24);
+            Blur(soft, w, last - first, Math.Max(1, (int)Math.Round(1.7f * s)));
+            Color dark = clean ? Theme.Now.PlateTop : Color.Black;
+            var shade = new int[256]; // the shadow and the dimming, for each strength of the softened letters
+            var dim = new int[256];
+            for (int i = 0; i < 256; i++)
+            {
+                int a = clean ? (int)Math.Min(110 + 130 * scene.Clear, i * (1 + 2 * scene.Clear)) : Math.Min(150, i * 2);
+                shade[i] = a > 6 ? Sheet.Pre(Color.FromArgb(a, dark)) : 0;
+                dim[i] = (int)(256 * (1 - (clean ? 0.55f : 0.80f) * Math.Min(1, i / (clean ? 60f : 52f))));
+            }
+            byte[] room = new byte[w * h], inside = scene.Stage.Inside;
+            for (int i = 0; i < n; i++)
+            {
+                int much = soft[i], at = from + i;
+                if (much > 0) scene.Front.Under(at, shade[much]);
+                room[at] = (byte)(inside[at] * dim[much] >> 8);
+            }
+            scene.Front.Lay(words);
+            foreach (Scene.Low low in scene.Lows) low.Glow = Aglow(words, low.Box, s);
             // Behind the glass things only shimmer.
-            if (!Theme.Now.Clean) foreach (RectangleF g in scene.Glass)
+            if (!clean) foreach (RectangleF g in scene.Glass)
                 for (int y = Math.Max(0, (int)(g.Y * s)); y < Math.Min(h, g.Bottom * s); y++)
                     for (int x = Math.Max(0, (int)(g.X * s)); x < Math.Min(w, g.Right * s); x++) room[y * w + x] = Math.Min(room[y * w + x], (byte)60);
             scene.Room = room;
-            shade.Dispose();
             words.Dispose();
         }
 
@@ -425,9 +450,9 @@ namespace ClaudeMeter
         }
 
         // Draws several times larger and shrinks the result, so that small shapes keep their detail.
-        static Bitmap Layer(int w, int h, float scale, float opacity, float sharpen, Action<Graphics> draw)
+        static Bitmap Layer(int w, int h, float scale, float opacity, float sharpen, Action<Graphics> draw, int fine = 0)
         {
-            int k = w * h > 200000 ? 2 : scale < 1.6f ? 4 : 3, wide = w * k, n = w * h * 4;
+            int k = fine > 0 ? fine : w * h > 200000 ? 2 : scale < 1.6f ? 4 : 3, wide = w * k, n = w * h * 4;
             var big = new byte[wide * h * k * 4];
             using (var bmp = new Bitmap(wide, h * k, PixelFormat.Format32bppPArgb))
             {
@@ -511,8 +536,8 @@ namespace ClaudeMeter
                 Limit l = shown[i];
                 bool known = !l.Expired(v.Now);
                 glass.Add(new RectangleF(Snap(Start + i * (Cell + 5)), Snap(5), Snap(Cell), Snap(30)));
-                colors.Add(!known || v.Stale ? Asleep : DigitsFor(l));
-                bars.Add(!known || v.Stale ? Asleep : ColorFor(l));
+                colors.Add(!known || v.Stale ? Asleep : DigitsFor(v, l));
+                bars.Add(!known || v.Stale ? Asleep : ColorFor(v, l));
                 shares.Add(known ? (float)(v.ShowUsed ? v.Used(l) : 100 - v.Used(l)) / 100 : 0);
             }
             if (project != null)
@@ -567,7 +592,7 @@ namespace ClaudeMeter
                 {
                     bool known = !shown[i].Expired(v.Now);
                     cell(shown[i].Name, known ? Percent(v.Used(shown[i]), v.ShowUsed) : "...", colors[i], glass[i].X + Cell / 2, 1);
-                    if (known && !v.Stale && ColorFor(shown[i]) == Bad) scene.Lows.Add(new Scene.Low { Box = new RectangleF(glass[i].X, 13, glass[i].Width, 18) });
+                    if (known && !v.Stale && ColorFor(v, shown[i]) == Bad) scene.Lows.Add(new Scene.Low { Box = new RectangleF(glass[i].X, 13, glass[i].Width, 18) });
                 }
                 if (project != null)
                 {
@@ -582,14 +607,27 @@ namespace ClaudeMeter
             return scene;
         }
 
-        // A theme's own plate in the theme window.
-        public static void Card(Graphics g, float w, float h, bool chosen)
+        // A theme's own plate in the theme window, in layers so that it can move. w and h are pixels.
+        public static Scene BuildCard(int w, int h, float s, bool chosen)
         {
-            IronPlate(g, new RectangleF(5, 5, w - 10, h - 10));
-            Dial(g, 42, h / 2, Theme.Now.Clean ? 25 : 31, 0.66);
-            using (var name = Fonts.Make(Fonts.Gothic, Theme.Now.Clean ? 16 : 14.5f)) Write(g, Theme.Now.Name, name, BrassLight, 82, h / 2 - 10, false);
-            using (var about = Fonts.Make(Fonts.Quiet, Theme.Now.Clean ? 13 : 11)) Write(g, Theme.Now.About, about, Theme.Now.Clean ? Faded : Parchment, 82, h / 2 + 10, false);
-            if (chosen) Tick(g, w - 26, h / 2, 7);
+            bool clean = Theme.Now.Clean;
+            float wide = w / s, high = h / s;
+            grid = s;
+            Scene scene = Layers("card", w, h, s, 0, new RectangleF(Snap(5), Snap(5), Snap(wide - 10), Snap(high - 10)), new PointF(42, high / 2), clean ? 25 : 31, null, null, 2);
+            scene.Left = 0.66;
+            Sheet words = Sheet.Get(w, h);
+            using (var g = Graphics.FromImage(words.Face))
+            using (var name = Fonts.Make(Fonts.Gothic, Snap(clean ? 16 : 14.5f)))
+            using (var about = Fonts.Make(Fonts.Quiet, Snap(clean ? 13 : 11)))
+            {
+                Lettering(g, s);
+                Write(g, Theme.Now.Name, name, BrassLight, 82, high / 2 - 10, false);
+                Write(g, Theme.Now.About, about, clean ? Faded : Parchment, 82, high / 2 + 10, false);
+                if (chosen) Tick(g, wide - 26, high / 2, 7);
+            }
+            Finish(scene, words);
+            grid = 0;
+            return scene;
         }
 
         // A window of the clean theme: one colour, a thin edge and its title.
@@ -663,7 +701,7 @@ namespace ClaudeMeter
         {
             if (v.Report != null)
                 foreach (Limit l in v.Report.Limits)
-                    if (l.Kind == "weekly_all" && !l.Expired(v.Now)) return 1 - l.Used / 100;
+                    if (l.Kind == "weekly_all" && !l.Expired(v.Now)) return 1 - v.Used(l) / 100;
             return -1;
         }
 
@@ -803,27 +841,30 @@ namespace ClaudeMeter
         }
 
         // The dial without its rim and without the coloured part of its ring, which both move.
-        static void Face(Graphics g, float cx, float cy, float r)
+        static void Face(Graphics g, float cx, float cy, float r, bool emblem)
         {
             bool small = grid > 0 && r * grid < 32, clean = Theme.Now.Clean;
             float well = r * 0.82f, mid, thick;
             RingSize(r, small, out mid, out thick);
-            if (!clean) using (var b = new SolidBrush(Theme.Now.Well)) g.FillEllipse(b, cx - well, cy - well, 2 * well, 2 * well);
+            if (clean) well = r - thick / 2; // the plate's own colour, for when the plate is see-through
+            using (var b = new SolidBrush(clean ? Theme.Now.PlateTop : Theme.Now.Well)) g.FillEllipse(b, cx - well, cy - well, 2 * well, 2 * well);
             using (var pen = new Pen(clean ? Theme.Now.Track : Blend(Theme.Now.Well, Faded, 0.28f), thick)) g.DrawEllipse(pen, cx - mid, cy - mid, 2 * mid, 2 * mid);
-            if (!clean) Forge.DrawEmblem(g, cx, cy + r * 0.02f, r * (small ? 0.645f : 0.58f)); // the clean theme's mark follows the voice
+            if (emblem) DrawEmblem(g, cx, cy, r);
         }
+
+        static void DrawEmblem(Graphics g, float cx, float cy, float r) { Forge.DrawEmblem(g, cx, cy + r * 0.02f, r * (grid > 0 && r * grid < 32 ? 0.645f : 0.58f)); }
 
         // A dial around the emblem. The coloured arc is the share of the week that is left; -1 means unknown.
         public static void Dial(Graphics g, float cx, float cy, float r, double left)
         {
             if (Theme.Now.Clean) using (var b = new SolidBrush(Theme.Now.PlateTop)) g.FillEllipse(b, cx - r, cy - r, 2 * r, 2 * r);
             Forge.DrawRim(g, cx, cy, r);
-            Face(g, cx, cy, r);
+            Face(g, cx, cy, r, false);
             float f = (float)Math.Max(0, Math.Min(1, left)), mid, thick;
             RingSize(r, grid > 0 && r * grid < 32, out mid, out thick);
             LineCap cap = Theme.Now.Clean && f < 1 ? LineCap.Round : LineCap.Flat;
             if (f > 0) using (var pen = new Pen(Theme.Now.Arc, thick) { StartCap = cap, EndCap = cap }) g.DrawArc(pen, cx - mid, cy - mid, 2 * mid, 2 * mid, -90, 359.9f * f);
-            if (Theme.Now.Clean) Forge.DrawEmblem(g, cx, cy, r * 0.62f);
+            if (Theme.Now.Clean) Forge.DrawEmblem(g, cx, cy, r * 0.62f); else DrawEmblem(g, cx, cy, r);
         }
 
         public static void Skull(Graphics g, float cx, float cy, float u)
