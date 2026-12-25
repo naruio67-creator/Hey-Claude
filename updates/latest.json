@@ -1,0 +1,33 @@
+{
+ "version": "3.2.0",
+ "engine": 45,
+ "commit": "2364eedbb49812675db15cb75e96f904fc88a647",
+ "notes": "Dark and light mode, automatic updates, and it stays quiet when Claude is used up.",
+ "files": {
+  "boot.js": "8f2bdf60df7e80e799c1539856ea841cb0021a484c7bfa34167701adfb9269b8",
+  "helper.ps1": "fcff2365f0a19dedf21772f060de526f00f41799f31455966b07631645dcb8fe",
+  "icon.ico": "9fcfe233f6ba98410b39975c06e1de6975883b5be2c2887b388961c425564b75",
+  "main.js": "47f342a77abbb154d405835f31d94511a6446d39d23610ee1634b784fc327518",
+  "package.json": "00c0b95339bbe9285214ce79e2b8a147c07172a36aa972c76ca873b98d011bfc",
+  "preload.js": "a6b4018f7cac858cf672f40c45e6588d0f36a3cefc9c164e94903a3024c22ce3",
+  "updater.js": "ec391998f02ac5e1759203289e91e1512b9c102870e1f3b0c64df8f0eedaa8e6",
+  "web/app.js": "256d7c7b20a226634e24838aded7185d44594bb9efe8c66444e912a773a06795",
+  "web/desk.js": "692dac8ecf95e78f83d877d7c01b736bdf792f9b48eaba224cdc71cf14d01e96",
+  "web/engine.js": "03f173cea062aa70198179cc2d47703e54ad4039928b91982752cfd5d4ff56a1",
+  "web/fonts/inter-latin-ext.woff2": "8bfb02595f5ea5b0869793008207c2b3cd9f8bebb4760c53f761c23c5d80b110",
+  "web/fonts/inter-latin.woff2": "7607354f1c7c3affaa83d5efbc70b35528d5f4a9d2976f5537c21a5ffc9caa90",
+  "web/fonts/inter-tight-latin-ext.woff2": "fd9beddaaec644945809da574cf1caf342073c7e4b46a2ea5bd136c8cf1a9eca",
+  "web/fonts/inter-tight-latin.woff2": "77fefe8ca19b9f69b5284832c519e0493127c1f091f0a8936884be7721c4e618",
+  "web/helper.txt": "c44db7a16a99a6847fb2bb5dbce6b8ea76987d040f70540f87228bdd7a94622a",
+  "web/index.html": "70165b2c339773e6dded5b8ec0554493588567105b40cab2e5864a84243c5650",
+  "web/ort.mjs": "51bd7168175767324ab0acfcfc4ca94a096a3826e3ebac9ccc4f195eb865f8dd",
+  "web/ort.wasm": "4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d",
+  "web/phrase.json": "6e4f48a8e069364e7112bc61ece1bf1a60ab7c16f8062d2459c23f0c3cf73c27",
+  "web/phrase.txt": "c1b9071fc31ec305ce513e8c233ff4c7b89eb4f9b4c046ae53e01d2663b97424",
+  "web/speech.txt": "3512c1895ad5eb91645f0f84ec360d86a24afdcf099b38891ee3fd7de5c045a5",
+  "web/update.js": "6e6b231dff2f1379c8fc0897eff926f5eb56a9eee6899c92b8fe30d9fc583878",
+  "web/voice.txt": "ad4341591d0b1f3dba5839db1a0d344fdad945f167339a259628302c9d478f0f",
+  "web/words.json": "991e6260774d755998ffd0c983aa57f209b674f44921dcdd5ef0f1dcdc41884a",
+  "web/worklet.js": "7378fbe0ce87197306ec2bd831253c8def98d6060dafc410f2c2da3042b55263"
+ }
+}
