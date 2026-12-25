@@ -16,44 +16,6 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
-// Pressing a button and writing in a box without taking the keyboard. When a program presses a button for you, Windows first gives that button the keyboard, and with it its window comes to the front for a moment:
-// a letter typed just then is lost, and a window you have open flickers. Windows 8 and later can leave that step out (AutoSetFocus), only not in the part of it that PowerShell uses. Each answers 0: done, 1: not possible this way, anything else: tried, with this error.
-public static class Quiet {
-  [ComImport, Guid("34723AFF-0C9D-49D0-9896-7AB52DF8CD8A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IUia {      // the empty ones only keep the places of what is not used here
-    void a1(); void a2(); void a3();
-    [PreserveSig] int ElementFromHandle(IntPtr h, out IElement e);
-    void a5(); void a6(); void a7(); void a8(); void a9(); void a10(); void a11(); void a12(); void a13(); void a14(); void a15(); void a16(); void a17(); void a18(); void a19(); void a20();
-    [PreserveSig] int CreatePropertyCondition(int id, [MarshalAs(UnmanagedType.Struct)] object value, [MarshalAs(UnmanagedType.IUnknown)] out object c);
-    void a22(); void a23(); void a24(); void a25(); void a26(); void a27(); void a28(); void a29(); void a30(); void a31(); void a32(); void a33(); void a34(); void a35(); void a36(); void a37(); void a38(); void a39(); void a40(); void a41(); void a42(); void a43(); void a44(); void a45(); void a46(); void a47(); void a48(); void a49(); void a50(); void a51(); void a52(); void a53(); void a54(); void a55();
-    [PreserveSig] int GetAutoSetFocus(out int on);
-    [PreserveSig] int SetAutoSetFocus(int on);
-  }
-  [ComImport, Guid("D22108AA-8AC5-49A5-837B-37BBB3D7591E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IElement {
-    void b1();
-    [PreserveSig] int GetRuntimeId([MarshalAs(UnmanagedType.SafeArray, SafeArraySubType = VarEnum.VT_I4)] out int[] id);
-    void b3();
-    [PreserveSig] int FindAll(int scope, [MarshalAs(UnmanagedType.IUnknown)] object c, out IElements found);
-    void b5(); void b6(); void b7(); void b8(); void b9(); void b10(); void b11(); void b12(); void b13();
-    [PreserveSig] int GetCurrentPattern(int id, [MarshalAs(UnmanagedType.IUnknown)] out object p);
-  }
-  [ComImport, Guid("14314595-B4BC-4055-95F2-58F2E42C9855"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IElements { [PreserveSig] int Length(out int n); [PreserveSig] int At(int i, out IElement e); }
-  [ComImport, Guid("FB377FBE-8EA6-46D5-9C73-6499642D3059"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IPress { [PreserveSig] int Invoke(); }
-  [ComImport, Guid("A94CD8B1-0844-4CD6-9D2D-640537AB39E9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IWrite { [PreserveSig] int SetValue([MarshalAs(UnmanagedType.BStr)] string v); }
-  static IUia uia; static bool none; public static string Why = "";
-  static IElement Same(IntPtr window, int kind, int[] id) { // the same element once more, by its number
-    if (none || id == null) return null;
-    if (uia == null) try { IUia u = (IUia)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("E22AD333-B25F-460C-83D0-0581107395C9"))); int on; if (u.SetAutoSetFocus(0) != 0 || u.GetAutoSetFocus(out on) != 0 || on != 0) throw new Exception("AutoSetFocus stays on"); uia = u; } catch (Exception x) { none = true; Why = x.Message; return null; }
-    IElement root, e; object c; IElements all; int n; int[] x2;
-    if (uia.ElementFromHandle(window, out root) != 0 || root == null || uia.CreatePropertyCondition(30003, kind, out c) != 0 || root.FindAll(4, c, out all) != 0 || all == null || all.Length(out n) != 0) return null;
-    for (int i = 0; i < n; i++) {
-      if (all.At(i, out e) != 0 || e == null || e.GetRuntimeId(out x2) != 0 || x2 == null || x2.Length != id.Length) continue;
-      int k = 0; while (k < id.Length && x2[k] == id[k]) k++; if (k == id.Length) return e;
-    }
-    return null;
-  }
-  public static int Press(IntPtr window, int kind, int[] id) { object p; IElement e = Same(window, kind, id); if (e == null || e.GetCurrentPattern(10000, out p) != 0) return 1; IPress b = p as IPress; return b == null ? 1 : b.Invoke(); }
-  public static int Write(IntPtr window, int[] id, string text) { object p; IElement e = Same(window, 50004, id); if (e == null || e.GetCurrentPattern(10002, out p) != 0) return 1; IWrite b = p as IWrite; return b == null ? 1 : b.SetValue(text); }
-}
 public static class Tr { static readonly System.Diagnostics.Stopwatch c = System.Diagnostics.Stopwatch.StartNew(); static readonly List<string> all = new List<string>(); static readonly long zero = (DateTime.UtcNow.Ticks - 621355968000000000L) / 10000;
   public static void T(string s) { double t = c.Elapsed.TotalMilliseconds; lock (all) { if (all.Count > 60000) all.RemoveRange(0, 20000); all.Add((zero + t).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " " + s); } }
   public static void Dump(string file) { lock (all) System.IO.File.WriteAllText(file, string.Join("\n", all.ToArray())); } }
@@ -331,7 +293,7 @@ public static class Hc {
 }
 '@
   [Hc]::HideConsole()
-  Add-Type -IgnoreWarnings -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
+  Add-Type -IgnoreWarnings -ReferencedAssemblies System.Windows.Forms, System.Drawing, Accessibility -TypeDefinition @'
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -402,6 +364,32 @@ public static class Sound {
     }
     lock (gate) { if (!on) run = null; }
   }
+}
+
+// Pressing a button and writing in a box without taking the keyboard. UI Automation gives a button the keyboard before it presses it, and with it the button's window comes to the front for a moment: a letter typed just then is lost,
+// and a window you have open flickers (its AutoSetFocus does not change that for a program like Claude). The accessibility from before UI Automation leaves the front alone. The same button is found there by its place on the screen, and checked by its name.
+public static class Quiet {
+  [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr h, uint what, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out object acc);
+  delegate bool Each(IntPtr h, IntPtr l); [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, Each p, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+  [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; } [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  static string Tidy(string s) { return System.Text.RegularExpressions.Regex.Replace(s ?? "", "\\s+", " ").Trim(); }
+  static int Role(Accessibility.IAccessible a) { try { object r = a.get_accRole(0); return r is int ? (int)r : 0; } catch { return 0; } }
+  static Accessibility.IAccessible At(IntPtr top, int x, int y, string name, bool box) {
+    List<IntPtr> pages = new List<IntPtr>(); name = Tidy(name); if (name.Length == 0) return null;
+    EnumChildWindows(top, delegate(IntPtr h, IntPtr l) { System.Text.StringBuilder b = new System.Text.StringBuilder(64); GetClassName(h, b, 64); RECT r; if (b.ToString() == "Chrome_RenderWidgetHostHWND" && GetWindowRect(h, out r) && x >= r.L && x < r.R && y >= r.T && y < r.B) pages.Add(h); return true; }, IntPtr.Zero);
+    foreach (IntPtr h in pages) {
+      object o; Guid g = new Guid("618736E0-3C3D-11CF-810C-00AA00389B71"); if (AccessibleObjectFromWindow(h, 0xFFFFFFFC, ref g, out o) != 0) continue; Accessibility.IAccessible a = o as Accessibility.IAccessible;
+      for (int i = 0; i < 20 && a != null; i++) { Accessibility.IAccessible b = null; try { b = a.accHitTest(x, y) as Accessibility.IAccessible; } catch { } if (b == null || b == a) break; a = b; }      // down to the innermost thing at this place
+      for (int i = 0; i < 8 && a != null; i++) { // and up again to the button or the box itself
+        int role = Role(a); string n = null; try { n = a.get_accName(0); } catch { } if ((box ? role == 42 : role != 41 && role != 0) && Tidy(n) == name) return a; try { a = a.accParent as Accessibility.IAccessible; } catch { a = null; }
+      }
+    }
+    return null;
+  }
+  // false: it is not to be found this way, so nothing was done
+  public static bool Press(IntPtr top, double x, double y, string name) { Accessibility.IAccessible a = At(top, (int)x, (int)y, name, false); if (a == null) return false; string does = null; try { does = a.get_accDefaultAction(0); } catch { } if (string.IsNullOrEmpty(does)) return false; a.accDoDefaultAction(0); return true; }
+  public static bool Write(IntPtr top, double x, double y, string name, string text) { Accessibility.IAccessible a = At(top, (int)x, (int)y, name, true); if (a == null) return false; a.set_accValue(0, text); return true; }
 }
 
 // The small pop-up: a dark bar that never takes the keyboard away from what you are doing, unless you type in it.
@@ -758,8 +746,7 @@ $hushed = $false      # whether the last press or the last writing was a quiet o
 function Press($b, $front) {
   $p = $null; $script:hushed = $false
   if (-not $front -and $b.Win) {
-    $r = 1; try { $r = [Quiet]::Press($b.Win, $b.El.Current.ControlType.Id, $b.El.GetRuntimeId()) } catch { }
-    [Tr]::T('pressed quietly: ' + $r + ' ' + $b.Name + ' ' + [Quiet]::Why); if ($r -eq 0) { $script:hushed = $true; return }; if ($r -ne 1) { throw ('"' + $b.Name + '" could not be pressed: 0x' + $r.ToString('X')) }
+    $r = $b.El.Current.BoundingRectangle; if (-not $r.IsEmpty -and $r.Width -gt 1 -and [Quiet]::Press($b.Win, $r.X + $r.Width / 2, $r.Y + $r.Height / 2, $b.El.Current.Name)) { [Tr]::T('pressed quietly ' + $b.Name); $script:hushed = $true; return }
   }
   if ($b.El.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$p)) { [Tr]::T('Invoke ' + $b.Name); $p.Invoke(); [Tr]::T('Invoke done'); return }
   if ($b.El.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$p)) { $p.Toggle(); return }
@@ -827,7 +814,7 @@ function Box-Raw($handle) { $p = $null; try { $e = Find-Box $handle; if ($e -and
 function Box-Words($handle) { try { return Words-In (Find-Box $handle) } catch { return '' } }
 function Fill-Box($handle, $text, $front) { # puts the words in without needing the keyboard. $front: the usual way, for when the quiet one did nothing
   $e = Find-Box $handle; if (-not $e) { return $false }; $p = $null; $script:hushed = $false
-  try { if (-not $e.TryGetCurrentPattern($VP, [ref]$p) -or $p.Current.IsReadOnly) { return $false }; [Tr]::T('Write'); if (-not $front -and [Quiet]::Write($handle, $e.GetRuntimeId(), $text) -eq 0) { [Tr]::T('Write done, quiet'); $script:hushed = $true; return $true }; $p.SetValue($text); [Tr]::T('Write done, usual way ' + [Quiet]::Why); return $true } catch { return $false }
+  try { if (-not $e.TryGetCurrentPattern($VP, [ref]$p) -or $p.Current.IsReadOnly) { return $false }; if (-not $front) { $r = $e.Current.BoundingRectangle; if (-not $r.IsEmpty -and $r.Width -gt 1 -and [Quiet]::Write($handle, $r.X + $r.Width / 2, $r.Y + $r.Height / 2, $e.Current.Name, $text)) { [Tr]::T('Write done, quiet'); $script:hushed = $true; return $true } }; $p.SetValue($text); [Tr]::T('Write done, usual way'); return $true } catch { return $false }
 }
 function Focus-Box($handle) { [Tr]::T('Focus-Box'); $e = Find-Box $handle; if ($e) { try { $e.SetFocus() } catch { } } }
 function Squash($t) { ([string]$t) -replace '\s+', '' }
