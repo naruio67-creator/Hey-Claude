@@ -205,6 +205,19 @@ public static class Hc {
     bool veiled = Veiled(claude); if (lower && !veiled) SetWindowPos(claude, new IntPtr(1), 0, 0, 0, 0, 0x13); Back(before, claude); if (veiled) { Afloat(claude); return; }
     if (!lower && above != IntPtr.Zero && Shown(above)) SetWindowPos(claude, above, 0, 0, 0, 0, 0x13);
   }
+  // Each time something is done to Claude's window, it jumps in front for a moment, and a key pressed just then lands in it. While this guard is on, the window that had the keyboard gets it back within a few milliseconds.
+  static IntPtr watched, owner, over; static bool sink; static System.Threading.Thread guard; static readonly object post = new object();
+  public static void Guard(IntPtr claude, IntPtr home, bool lower, IntPtr above) {
+    lock (post) { watched = claude; owner = home; sink = lower; over = above; if (claude != IntPtr.Zero && (guard == null || !guard.IsAlive)) { guard = new System.Threading.Thread(Stand); guard.IsBackground = true; guard.Priority = System.Threading.ThreadPriority.AboveNormal; guard.Start(); } }
+  }
+  static void Stand() {
+    for (;;) {
+      IntPtr c, to, up; bool low; lock (post) { c = watched; to = owner; up = over; low = sink; if (c == IntPtr.Zero) { guard = null; return; } }
+      IntPtr f = Foreground(); if (f == c) { if (to != c && Shown(to)) { INPUT[] i = new INPUT[1]; SendInput(1, i, Marshal.SizeOf(typeof(INPUT))); SetForegroundWindow(to); if (!low && up != IntPtr.Zero && Shown(up)) SetWindowPos(c, up, 0, 0, 0, 0, 0x13); } }
+      else if (f != IntPtr.Zero && f != to) lock (post) if (watched == c) owner = f;      // you went to another window: from now on that one
+      System.Threading.Thread.Sleep(2);
+    }
+  }
   // The nearest window that lies over this one, so that it can go back to its place among them.
   public static IntPtr Above(IntPtr claude) {
     IntPtr last = IntPtr.Zero; bool found = false;
@@ -464,7 +477,7 @@ public static class Bar {
   static string Row(View v, int i) { int from = v.Rows[i]; return v.Text.Substring(from, (i + 1 < v.Rows.Count ? v.Rows[i + 1] : v.Text.Length) - from); }
   const int Most = 4;                // so many lines of the box show at once
   static void Field(Graphics g, View v, Font f, Font small, StringFormat sf, float y0, float x1) {
-    float k = v.Scale, lh = 25 * k, x0 = 51 * k, tx = 62 * k, y = y0 + 18.5f * k; int rows = Math.Min(Most, v.Rows.Count); bool busy = v.State == "think" || v.State == "answer", some = v.Text.Trim().Length > 0;
+    float k = v.Scale, lh = 25 * k, x0 = 52 * k, tx = 62 * k, y = y0 + 18.5f * k; int rows = Math.Min(Most, v.Rows.Count); bool busy = v.State == "think" || v.State == "answer", some = v.Text.Trim().Length > 0;
     Color bright = Tone(0xC79BFF, 0x8E3FD6); RectangleF r = new RectangleF(x0, y0 + 10 * k, x1 - x0, 40 * k + (rows - 1) * lh);
     using (GraphicsPath p = Round(r, 24 * k)) {
       using (SolidBrush s = new SolidBrush(Color.FromArgb((int)(255 * Math.Max(see, .5f)), v.Here ? Tone(0x3A2459, 0xFFFFFF) : Tone(0x2A1A3F, 0xF6F0F9)))) g.FillPath(s, p);
@@ -580,10 +593,11 @@ public static class Bar {
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int n);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] static extern int SetWindowLong(IntPtr h, int i, int v);
+    protected override void OnFormClosing(FormClosingEventArgs e) { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Gone(); } }      // Alt+F4 puts it away like the X, and it can come back
     // closing happens right here, at once, whatever the rest of the app is busy with
     static void Gone() { lock (gate) { clicked = "stop"; want = false; cancel = true; } }
     Point grab, from; bool down, dragging; Point at;
-    protected override void OnMouseDown(MouseEventArgs e) { lock (gate) if (box && want) { Touch(); if (GetForegroundWindow() != Handle) SetForegroundWindow(Handle); } down = true; dragging = false; grab = Cursor.Position; from = at; }
+    protected override void OnMouseDown(MouseEventArgs e) { bool t; lock (gate) { t = box && want; if (t) Touch(); } if (t && GetForegroundWindow() != Handle) SetForegroundWindow(Handle); down = true; dragging = false; grab = Cursor.Position; from = at; }
     protected override void OnMouseMove(MouseEventArgs e) {
       Cursor = dragging ? Cursors.SizeAll : box && seen != null && seen.Field.Contains(e.Location) && !seen.Go.Contains(e.Location) ? Cursors.IBeam : Cursors.Hand; if (!down) return; Point p = Cursor.Position;
       if (!dragging && Math.Abs(p.X - grab.X) + Math.Abs(p.Y - grab.Y) < 6) return; dragging = true;
@@ -608,7 +622,7 @@ public static class Bar {
       bool over = Visible && alpha > 0 && new Rectangle(at, last).Contains(Cursor.Position); if (!over || w) overSince = 0; else if (overSince == 0) overSince = Environment.TickCount;
       bool stay = !w && over && !Cancelled && Environment.TickCount - overSince < 120000 && (v.Claude.Length > 0 || v.State == "over"); if (stay) { v.State = "over"; v.Left = -1; v.Hint = "Move the mouse away to close"; v.Box = false; }
       if (!over || !v.Box || v.Claude.Length == 0) overAt = 0; else if (overAt == 0) overAt = Environment.TickCount; Under = overAt != 0 && Environment.TickCount - overAt < 120000;
-      if (!w && !stay && alpha <= 0) { if (Visible) Visible = false; tick.Interval = 60; return; }
+      if (!w && !stay && alpha <= 0) { if (Visible) Visible = false; here = Under = false; tick.Interval = 60; return; }
       tick.Interval = 33; if (dragging) return;
       if (alpha <= 0 || hand) { area = Screen.FromPoint(hand ? new Point(sx, top ? sy + 1 : sy - 1) : Cursor.Position).WorkingArea; } if (alpha <= 0) { began = Environment.TickCount; shownAt = began; }
       bool front = GetForegroundWindow() == Handle || Environment.TickCount - shownAt < 450 && w; if (front && !here) blinkAt = Environment.TickCount; here = front; v.Here = here && w; v.Blink = (Environment.TickCount - blinkAt) % 1060 < 560; v.Top = hand && top;      // it gets the keyboard a moment after it shows
@@ -1260,6 +1274,8 @@ function Guess-Words($text, $good) {
 # ---- typing instead of talking ----
 # Where are you: in the pop-up, or in some other window? Looked at just before something is done to Claude's window, because the keyboard goes back there right after.
 function Note-Place { $s = $script:stage; if (-not $s) { return }; $f = [Hc]::Foreground(); if ($f -eq $s.h) { return }; $s.inBar = $f -eq [Bar]::Handle; if (-not $s.inBar -and [Hc]::Real($f)) { $s.before = $f; if ([Hc]::Idle() -lt 1500) { $s.front = $false } } }
+function Guard-On { $s = $script:stage; if ($s) { [Hc]::Guard($s.h, $(if ($s.inBar) { [Bar]::Handle } else { $s.before }), -not $s.keep, $s.above) } }
+function Guard-Off { Start-Sleep -Milliseconds 120; [Hc]::Guard([IntPtr]::Zero, [IntPtr]::Zero, $false, [IntPtr]::Zero); Note-Place; Hold-Back }      # the last press can still bring it up a moment later
 # Claude is still busy with an answer: presses its Stop button until nothing is being written any more. Right after a message went off its button is not there yet ($wait: how long to look out for it, in ms).
 function Cut-Off($h, $wait) {
   $c = [Diagnostics.Stopwatch]::StartNew(); $at = -9999; $did = 0; $seen = $false
@@ -1298,7 +1314,7 @@ function Send-Typed($text) {
     $mineInFront = $t.before -eq $h -or $t.before -eq [IntPtr]::Zero -or -not [Hc]::Shown($t.before)
     Stage-On $h $t.before $opened; if ($t.before -eq $h) { $stage.front = $true }
     $stage.before = $(if ($mineInFront) { [Bar]::Handle } else { $t.before }); $f = [Hc]::Foreground(); $stage.inBar = Ours $f $h      # you go on typing in the pop-up, or you have gone to another window: either way the keyboard stays there
-    if (-not $stage.inBar) { Note-Place } elseif ($f -ne [Bar]::Handle) { [void][Hc]::Front([Bar]::Handle) }; $stage.held = [Hc]::Foreground() -eq $h
+    if (-not $stage.inBar) { Note-Place } elseif ($f -ne [Bar]::Handle) { [void][Hc]::Front([Bar]::Handle) }; $stage.held = [Hc]::Foreground() -eq $h; Guard-On
     $why = 'no chat to send to'; $ready = $false
     if ($t.sent -and -not $t.kept) { $t.kept = Keep-Chat $h 3000 }                       # the next message belongs in this same chat
     if ($t.sent -and (-not $t.kept -or (Page-Url $h) -eq $script:lastChat)) { $ready = -not (Quit) }      # it is the page Claude shows. Not a chat yet? Then it is all the more the right one
@@ -1313,7 +1329,7 @@ function Send-Typed($text) {
       foreach ($way in 'quiet', 'typing') {
         if ($way -eq 'quiet') { if (-not (Fill-Box $h $text)) { continue } }
         else {
-          [Hc]::HoldFront($false); [void](Fill-Box $h ''); $why = 'could not reach the message box'; if (-not [Hc]::Front($h)) { continue }
+          Guard-Off; [void](Fill-Box $h ''); $why = 'could not reach the message box'; if (-not [Hc]::Front($h)) { continue }
           Focus-Box $h; Start-Sleep -Milliseconds 200; $why = 'typing was interrupted'; if (-not [Hc]::TypeText($h, $text)) { Hold-Back; continue }
         }
         $why = "no send button ($way)"
@@ -1321,7 +1337,8 @@ function Send-Typed($text) {
           if (Quit) { [void](Fill-Box $h $had); Hold-Back; End-Talk 'closed'; return }
           Start-Sleep -Milliseconds 110; $has = Squash (Box-Words $h)
           if ($has -and $has -ne $want) { $why = "the box held something else too ($way)"; if ($i % 4 -eq 3) { Note-Place; [void](Fill-Box $h $text); Hold-Back }; continue }   # an old draft, perhaps, or a key that landed there: never send that along
-          if ($has -and (Page-Url $h) -eq $page) {
+          $u = Page-Url $h; if ($t.sent -and (Is-New $page) -and (Is-Chat $u)) { $page = $u }      # the first message has just made it a chat
+          if ($has -and $u -eq $page) {
             $go = Pick @(Buttons $h) @('^send( message)?$') $null
             if ($go -and $go.On) {
               Note-Place; Press $go; $t.key = ''; $t.reply = ''; $t.busy = $true; $t.at = $t.sent = $t.saidAt = Now; $t.streamed = 0; Say 'sent' $way; $t.kept = $false; if ($script:lost) { $script:lost = $false; [Bar]::Hint('I could not open your last chat, so this is a new one') }
@@ -1348,17 +1365,17 @@ function Idle-Typing($t) {
 }
 # The round stop button: Claude stops, what came so far stays to be read, and you can type on.
 function Stop-Here($t) {
-  [Hc]::HoldFront($true); try { $ok = Cut-Off $t.h $(if ($t.reply) { 0 } else { 2500 }) } finally { [Hc]::HoldFront($false); Hold-Back }; if (Quit) { return }
+  Guard-On; try { $ok = Cut-Off $t.h $(if ($t.reply) { 0 } else { 2500 }) } finally { Guard-Off }; if (Quit) { return }
   if (-not $ok) { [Bar]::State($(if ($t.reply) { 'answer' } else { 'think' })); return }
   try { $r = Read-Chat $t.h; if ($r.reply -and ($r.saidKey -ne $t.oldKey -or $r.reply -ne $t.oldReply)) { $t.reply = $r.reply; [Bar]::Claude($r.reply) } } catch { }
-  $t.busy = $false; $t.at = Now; if (-not $t.reply) { [Bar]::Hint('Stopped') }; [Bar]::State('done'); [void](Remember $t.h); if ($t.reply) { Log-Talk }
+  $t.busy = $false; $t.at = Now; [Bar]::Hint('Stopped'); [Bar]::State('done'); [void](Remember $t.h); if ($t.reply) { Log-Talk }
 }
 function Follow-Typed {
   $t = $script:talk; $click = [Bar]::TakeClick(); $now = Now
   if ($click -eq 'stop') { End-Talk 'closed'; return }
   if ($click -eq 'open') { $h = $t.h; $script:talk = $null; if ($t.sent -and -not $t.kept) { $script:watch = @{ h = $h; until = (Now) + 20000; next = Now } }; [Bar]::Hide(); Say 'ended' 'opened in full'; if ($script:stage) { Stage-Off $true } elseif ($h -ne [IntPtr]::Zero) { [void][Hc]::Front($h) } else { Begin-Typing $t.mode 'full' $false }; return }
   if ($click -eq 'halt' -and $t.sent -and $t.busy) { Stop-Here $t; return }
-  $text = [Bar]::TakeText(); if ($text) { if ($t.busy -and $t.reply) { Log-Talk }; [Hc]::HoldFront($true); try { Send-Typed $text } finally { [Hc]::HoldFront($false); Hold-Back }; return }
+  $text = [Bar]::TakeText(); if ($text) { if ($t.busy -and $t.reply) { Log-Talk }; try { Send-Typed $text } finally { Guard-Off }; return }
   if ($t.h -eq [IntPtr]::Zero -or -not $t.sent) { if ($script:stage) { Mind-Front $t.at }; [void](Idle-Typing $t); return }
   Mind-Front $t.sent
   if (Left-It $t) { if ((Now) - $t.left -gt 4000 -and -not [Bar]::Draft) { End-Talk 'you went to another chat in Claude' }; return }
