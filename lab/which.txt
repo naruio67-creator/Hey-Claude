@@ -1,4 +1,2 @@
-again
-g2 Hey
-g4 bar+type
-t1 Claude
+b
+a1
