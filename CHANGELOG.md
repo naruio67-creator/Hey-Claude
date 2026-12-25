@@ -2,6 +2,21 @@
 
 Everything that changed in Hey Claude for Windows, newest first. Installed copies update themselves; you can also press **Settings, Updates, Check now**.
 
+## 4.3 (2026-12-25)
+
+**New**
+- **Your own words.** On the page **What you can say** you can add your own words to open it, to finish, to start over and to go back, up to five of each. For example "Okay computer" to open it, or "I'm out" to finish. They work next to the ones that are there already, and the X takes them away again.
+- **Say it in one go with your own words too:** "Okay computer, what's the weather tomorrow?"
+- If words to open it are too short, or something people say all the time, the app tells you, because they would go off by mistake.
+- **Sound waves on Home** that move with your voice, and with Claude's. Under Settings, Look, **Sound waves** you choose Around, Across, Both or Off.
+
+**Good to know**
+- Words to open it have to be English, because your PC itself listens for them. The other three can be in any language that Claude writes down.
+- If you asked Windows for less motion, the waves stand still and only a soft light follows the sound.
+
+**For the report**
+- That your own words were heard, never which ones. And how many you have.
+
 ## 4.2 (2026-12-24)
 
 **New**

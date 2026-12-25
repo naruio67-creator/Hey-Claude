@@ -1,0 +1,57 @@
+name: Glitch test
+on:
+  push:
+    branches: [lab]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 14
+    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] } }
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - id: mine
+        run: |
+          $env:LAB_LIST = '1'; $n = node lab/run.mjs ${{ matrix.part }} 14 @(Get-Content lab/which.txt | Where-Object { $_ })
+          "checks for this part: $n"; "n=$n" >> $env:GITHUB_OUTPUT
+      - name: Get the engine and check it
+        if: steps.mine.outputs.n != '0'
+        run: |
+          curl.exe -sSL --retry 3 -o engine.zip https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-win32-x64.zip
+          if ((Get-FileHash engine.zip).Hash -ne '995589212d0daceb6e37e828dcc565765c343aba9bf2b7acbc4f912c8b1be3b3') { throw 'the engine is not the expected file' }
+          New-Item -ItemType Directory engine | Out-Null; & "$env:SystemRoot\System32\tar.exe" -xf engine.zip -C engine; if ($LASTEXITCODE) { throw 'the engine did not unpack' }
+      - name: Put the app, the stand-in and the watcher together
+        if: steps.mine.outputs.n != '0'
+        run: |
+          npm ci --prefix build --ignore-scripts --no-audit --no-fund | Select-Object -Last 1
+          node build/pack.mjs engine out/app; if ($LASTEXITCODE) { throw 'the app was not packed' }
+          npm ci --prefix lab/page --ignore-scripts --no-audit --no-fund | Select-Object -Last 1
+          node lab/page/node_modules/esbuild/bin/esbuild lab/page/page.js --bundle --minify --log-level=warning --outfile=lab/fake/page.bundle.js; if ($LASTEXITCODE) { throw 'the page was not built' }
+          Copy-Item engine out/stand-in -Recurse; Rename-Item out/stand-in/electron.exe claude.exe; Remove-Item out/stand-in/resources/default_app.asar; Copy-Item lab/fake out/stand-in/resources/app -Recurse
+          & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /optimize /out:out\tool.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll lab\tool.cs; if ($LASTEXITCODE) { throw 'the watcher was not built' }
+      - name: Set off the glitches
+        if: steps.mine.outputs.n != '0'
+        run: node lab/run.mjs ${{ matrix.part }} 14 @(Get-Content lab/which.txt | Where-Object { $_ })
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.mine.outputs.n != '0'
+        with: { name: 'part-${{ matrix.part }}', path: 'out/lab-*', if-no-files-found: ignore }
+  table:
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: lab, sparse-checkout-cone-mode: true }
+      - uses: actions/download-artifact@v4
+        with: { path: all, pattern: 'part-*', merge-multiple: true }
+      - run: |
+          echo '@@ table'
+          node lab/table.mjs all | tee all/table.txt
+          echo '@@ end'
+      - uses: actions/upload-artifact@v4
+        with: { name: lab, path: all }

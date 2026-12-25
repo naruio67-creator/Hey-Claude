@@ -5,7 +5,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 // ---- what the person chose, kept on this PC ----
 const KEY = 'hey-claude';
 let kept = {}; try { kept = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
-const set = Object.assign({ on: false, quiet: true, fresh: true, chime: true, mic: '', ease: 5, only: false, print: null, show: 'bar', type: false, tray: true, pad: 700, solid: 70, size: 100, spot: '', chat: '', hang: 6, idle: 15, keys: true, theme: 'dark', simple: true }, kept);
+const set = Object.assign({ on: false, quiet: true, fresh: true, chime: true, mic: '', ease: 5, only: false, print: null, show: 'bar', type: false, tray: true, pad: 700, solid: 70, size: 100, spot: '', chat: '', hang: 6, idle: 15, keys: true, theme: 'dark', simple: true, waves: 'both' }, kept);
 const paintRows = () => { root.classList.toggle('simple', set.simple); $('lookNow').textContent = { dark: 'Dark', light: 'Light' }[set.theme] || 'Same as Windows'; $('chatsNow').textContent = set.fresh ? 'New each time' : 'Same chat'; $('voiceNow').textContent = set.only ? 'Only me' : 'Anyone'; };   // three tabs or five, and what each row in Settings is now
 const keep = () => { paintRows(); try { localStorage.setItem(KEY, JSON.stringify(set)); } catch {} };
 paintRows();
@@ -45,8 +45,8 @@ const fill = e => e.style.setProperty('--at', (e.value - e.min) / (e.max - e.min
 const clock = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 const say = (mode, text) => { root.classList.toggle('live', mode === 'live'); root.classList.toggle('bad', mode === 'bad'); $('stateText').textContent = text; };
-let heardTimer; const heard = () => { root.classList.add('heard'); clearTimeout(heardTimer); heardTimer = setTimeout(() => root.classList.remove('heard'), 1800); };
-const VERSION = '4.2', BUILT = '2026-12-24';
+let heardTimer; const heard = () => { window.waves?.state('heard'); root.classList.add('heard'); clearTimeout(heardTimer); heardTimer = setTimeout(() => root.classList.remove('heard'), 1800); };
+const VERSION = '4.3', BUILT = '2026-12-24';
 let errors = []; try { errors = JSON.parse(localStorage.getItem(KEY + '-errors')) || []; } catch {}
 const error = (code, text) => { errors.push({ code, text, at: new Date().toLocaleString(), v: VERSION }); errors = errors.slice(-12); try { localStorage.setItem(KEY + '-errors', JSON.stringify(errors)); } catch {} paintErrors(); };
 const paintErrors = () => { const e = errors.at(-1); $('version').textContent = 'Version ' + VERSION + ' for Windows'; $('updatesNow').textContent = VERSION; $('lastError').textContent = e ? 'Last error: ' + e.code + ', ' + e.at : 'No errors so far'; $('clear').hidden = !e; };
@@ -58,7 +58,7 @@ const trouble = (text, label, act) => {
 };
 $('fixCopy').onclick = $('log').onclick = async e => {
   const b = e.currentTarget;
-  const t = 'Hey Claude app report\nVersion ' + VERSION + ' for Windows, on its own (' + BUILT + ')\n' + (navigator.userAgent.match(/Windows NT [\d.]+|Claude\/[\d.]+|Chrome\/\d+/g) || []).join(' ') + '\n' + JSON.stringify({ ...set, mic: set.mic ? 'chosen' : 'default', chat: set.chat ? 'remembered' : 'none', chatName: undefined, spot: set.spot ? 'moved' : 'usual', print: set.print ? 'taught' : 'none' }) + '\nErrors:\n' + (errors.map(e => e.at + '  v' + e.v + '  ' + e.code + '  ' + e.text).join('\n') || 'none') + '\n\n' + (before.length ? 'Before it last stopped:\n' + before.join('\n') + '\nThis time:\n' : '') + diary.join('\n') + '\n\nWhy the window closed or hid:\n' + (await desk?.life?.().catch(() => []) || []).join('\n');
+  const t = 'Hey Claude app report\nVersion ' + VERSION + ' for Windows, on its own (' + BUILT + ')\n' + (navigator.userAgent.match(/Windows NT [\d.]+|Claude\/[\d.]+|Chrome\/\d+/g) || []).join(' ') + '\n' + JSON.stringify({ ...set, mic: set.mic ? 'chosen' : 'default', chat: set.chat ? 'remembered' : 'none', chatName: undefined, own: Object.values(set.own || {}).map(l => l.length).join('+'), spot: set.spot ? 'moved' : 'usual', print: set.print ? 'taught' : 'none' }) + '\nErrors:\n' + (errors.map(e => e.at + '  v' + e.v + '  ' + e.code + '  ' + e.text).join('\n') || 'none') + '\n\n' + (before.length ? 'Before it last stopped:\n' + before.join('\n') + '\nThis time:\n' : '') + diary.join('\n') + '\n\nWhy the window closed or hid:\n' + (await desk?.life?.().catch(() => []) || []).join('\n');
   try { await navigator.clipboard.writeText(t); b.textContent = 'Copied'; } catch { b.textContent = 'Could not copy, select it below'; $('reportText').hidden = false; $('reportText').value = t; $('reportText').select(); }
   setTimeout(() => { b.textContent = 'Copy report'; }, 4000);
 };
@@ -140,8 +140,10 @@ const answer = (tag, text, ready) => {
   if (tag === 'chat') { set.chat = text; set.chatName = ''; keep(); return; }
   if (tag === 'title') { set.chatName = text.slice(0, 200); keep(); return; }
   if (tag === 'talk') { addAnswer(text); return; }
+  if (tag === 'cl') { window.waves?.claude(Math.min(1, parseFloat(text) * 2.2 || 0)); return; }   // how loud Claude is right now, for the waves
+  if (tag === 'covered') { window.waves?.covered(/yes/.test(text)); return; }   // another window lies right over this one
   if (!/^(go|said|turn)$/.test(tag)) note(tag + (text ? ': ' + text : ''));
-  if (tag === 'ready') { sinceSignIn = parseInt(text, 10); ready.ok(); order('tray ' + (set.tray ? 'on' : 'off')).catch(() => {}); tell(look()); tell('hang ' + set.hang); tell('idle ' + set.idle); if (ears) tell('ears on'); for (const u of new Set(recent.map(r => r.u))) if (u) tell('knows ' + u); tell('spot ' + (set.spot || 'none')); if (set.chat) tell('chat ' + set.chat + (/^[\x20-\x7e]+$/.test(set.chatName || '') ? ' ' + set.chatName : '')); return; }
+  if (tag === 'ready') { sinceSignIn = parseInt(text, 10); ready.ok(); order('tray ' + (set.tray ? 'on' : 'off')).catch(() => {}); tell(look()); tell('hang ' + set.hang); tell('idle ' + set.idle); tellOwn(); tell('seen ' + (document.hidden ? 'off' : 'on')); if (ears) tell('ears on'); for (const u of new Set(recent.map(r => r.u))) if (u) tell('knows ' + u); tell('spot ' + (set.spot || 'none')); if (set.chat) tell('chat ' + set.chat + (/^[\x20-\x7e]+$/.test(set.chatName || '') ? ' ' + set.chatName : '')); return; }
   if (tag === 'moved') { set.spot = text; keep(); return; }
   if (tag === 'said' || tag === 'passed') { write(false); return; }
   if (tag === 'turn') { if (talking === 'voice') write(true); return; }
@@ -176,7 +178,7 @@ const answer = (tag, text, ready) => {
   if (tag === 'nowindow') trouble('HC-08|I could not find Claude. Get the Claude app from claude.com/download, sign in, then try again.');
   if (tag === 'error') trouble('HC-10|Something went wrong while opening Claude.');
 };
-const settle = () => { $('say').textContent = live ? (talking === 'voice' ? 'Say "That\'s all" when you are done.' : talking ? 'Press the X on the pop-up when you are done.' : outUntil() ? 'Claude is used up until ' + outTime() + '. I stay quiet until then.' : 'Say "Hey Claude"' + about()) : root.classList.contains('bad') ? '' : 'Press the button and it starts listening.'; if (live) say('live', talking === 'voice' ? 'Talking with Claude' : talking ? 'Waiting for you to type' : 'Listening'); $('try').textContent = talking ? 'Stop' : set.type ? 'Open it now' : 'Start talking now'; };
+const settle = () => { window.waves?.state(!live ? 'paused' : talking === 'voice' ? 'talking' : 'listening'); $('say').textContent = live ? (talking === 'voice' ? 'Say "That\'s all" when you are done.' : talking ? 'Press the X on the pop-up when you are done.' : outUntil() ? 'Claude is used up until ' + outTime() + '. I stay quiet until then.' : 'Say "Hey Claude"' + about()) : root.classList.contains('bad') ? '' : 'Press the button and it starts listening.'; if (live) say('live', talking === 'voice' ? 'Talking with Claude' : talking ? 'Waiting for you to type' : 'Listening'); $('try').textContent = talking ? 'Stop' : set.type ? 'Open it now' : 'Start talking now'; };
 const write = (on, first) => { early = false; earId++; clearTimeout(careful); if (on) { behind = !!first; rough = ''; } worker?.postMessage({ type: 'write', on, first }); };   // first: right behind "Hey Claude"
 const look = () => 'look ' + (set.solid / 100).toFixed(2) + ' ' + (set.size / 100).toFixed(2) + ' ' + (isLight() ? 'light' : 'dark');
 const tell = line => helper?.c.stdin.write(line + '\n').catch(() => {});
@@ -194,13 +196,13 @@ const outTime = () => { const d = new Date(set.out), t = d.toLocaleTimeString([]
 let outTimer; const outOf = text => { set.out = resetAt(text).getTime(); keep(); busyAt = 0; tell('say You have used up Claude for now. I will stay quiet until ' + outTime().replace(/[^\x20-\x7e]/g, ' ') + '.'); settle(); watchOut(); };
 const watchOut = () => { clearTimeout(outTimer); if (outUntil()) outTimer = setTimeout(() => { settle(); watchOut(); }, Math.min(6e8, set.out - Date.now() + 500)); };
 
-const wake = async (byVoice, score, same) => {
+const wake = async (byVoice, score, same, by) => {
   if (byVoice && outUntil() && !talking) { note('heard the phrase, but Claude is used up until ' + outTime()); $('last').textContent = 'Heard you at ' + clock() + ', but Claude is used up until ' + outTime() + '.'; return; }
   if (talking && !byVoice) return tell('stop');
   const cut = talking === 'typed';   // "Hey Claude" while the typing pop-up is open: end that thought and open an empty one, in a new chat or the same one, as chosen
   if (lessons || checking || talking && !cut || busyAt && Date.now() - busyAt < 20000) return;
   mode = { show: set.show, type: set.type };
-  busyAt = Date.now(); note((byVoice ? 'heard the phrase, score ' + score.toFixed(2) + (same != null ? ', voice match ' + same.toFixed(2) : '') : 'started by hand') + ', ' + ({ bar: 'pop-up', quiet: 'background', full: 'full Claude' })[mode.show] + (mode.type ? ', typing' : '') + (set.fresh ? ', new chat' : ', same chat'));
+  woke = by || ''; busyAt = Date.now(); note((byVoice ? (by ? 'heard your own words, score ' : 'heard the phrase, score ') + score.toFixed(2) + (same != null ? ', voice match ' + same.toFixed(2) : '') : 'started by hand') + ', ' + ({ bar: 'pop-up', quiet: 'background', full: 'full Claude' })[mode.show] + (mode.type ? ', typing' : '') + (set.fresh ? ', new chat' : ', same chat'));
   if (byVoice) $('last').textContent = 'Last heard at ' + clock() + '.';
   if (live) say('live', 'Opening Claude');
   if (!mode.type) { write(true, byVoice); early = true; openEars(); }   // what you say from here on is not lost, also while Claude is still getting ready
@@ -222,13 +224,14 @@ const launchEngine = () => new Promise((ok, no) => {
   w.onerror = e => { note('listener: ' + e.message); w.terminate(); no(new Error(e.message || 'The listener could not start')); };
   w.onmessage = ({ data: m }) => {
     if (m.type === 'progress') { if (!live && !root.classList.contains('bad')) say('', 'Getting ready, ' + m.done + '%'); }
-    else if (m.type === 'ready') { worker = w; w.postMessage({ type: 'ease', ease: set.ease }); w.postMessage({ type: 'seen', seen: !document.hidden }); tellOwner(); ok(); }
+    else if (m.type === 'ready') { worker = w; w.postMessage({ type: 'ease', ease: set.ease }); w.postMessage({ type: 'seen', seen: !document.hidden }); tellOwner(); openOwn(); ok(); }
+    else if (m.type === 'checked') asked?.(m);
     else if (m.type === 'error') { w.terminate(); note('listener: ' + m.text); no(new Error(m.text)); if (worker === w) { worker = null; if (live) { live = false; stopMic(); setTimeout(turnOn, 1500); } } }
-    else if (m.type === 'level') { lastSound = Date.now(); if (live && !document.hidden) lean(m.v); if (talking === 'voice' && mode.show === 'bar') tell('lv ' + m.v.toFixed(2)); }
+    else if (m.type === 'level') { lastSound = Date.now(); if (live && !document.hidden) { lean(Math.round(m.v * 12) / 12); window.waves?.level(m.v); } if (talking === 'voice' && mode.show === 'bar') tell('lv ' + m.v.toFixed(2)); }
     else if (m.type === 'words') { if ((talking === 'voice' || early) && m.text) { tell('words ' + m.text.replace(/[^\x20-\x7e]/g, '')); rough = m.text; clearTimeout(careful); careful = setTimeout(() => ears && w.postMessage({ type: 'sound', id: ++earId }), 450); } }
     else if (m.type === 'sound') { if (m.id === earId) ears?.postMessage({ sound: m.x, id: m.id }, [m.x.buffer]); }
     else if (m.type === 'alive') lastSound = Date.now();
-    else if (m.type === 'wake' && live) wake(true, m.score, m.same);
+    else if (m.type === 'wake' && live) wake(true, m.score, m.same, m.by);
     else if (m.type === 'learned') learned(m.v);
     else if (m.type === 'near' && live && !talking && !lessons) { note('nearly heard it, score ' + m.score.toFixed(2)); $('last').textContent = 'Something close at ' + clock() + ', but not sure enough. If that was you, move this to the right.'; }
     else if (m.type === 'late') note('the listener fell ' + m.s.toFixed(1) + ' s behind');
@@ -236,26 +239,27 @@ const launchEngine = () => new Promise((ok, no) => {
   };
 });
 // ---- the careful ears: what you said before Claude could hear you, or what it missed, written down properly on this PC ----
-let ears = null, earId = 0, careful, rough = '', behind = false;   // behind: the words follow "Hey Claude", so that is cut off first
+let ears = null, earId = 0, careful, rough = '', behind = false, woke = '';   // behind: the words follow "Hey Claude", so that is cut off first
 const openEars = () => { if (ears) return; try {
   ears = new Worker('ears.js', { type: 'module' }); const lost = t => { note('careful ears: ' + t); tell('ears off'); ears?.terminate(); ears = null; };
   ears.onerror = e => lost(e.message || 'did not start');
   ears.onmessage = ({ data: m }) => {
     if (m.type === 'awake') { if (m.ms > 50) note('careful ears ready, ' + m.ms + ' ms'); }
     else if (m.type === 'asleep') { ears?.terminate(); ears = null; }   // not needed for a while: the memory goes back to Windows
-    else if (m.type === 'heard') { if (m.id !== earId || !(talking === 'voice' || early)) return; const t = (behind ? afterPhrase(m.text, rough) : m.text).replace(/[\u2018\u2019]/g, "'").replace(/[^\x20-\x7e]/g, '').trim(); if (t) tell('words= ' + t); }
+    else if (m.type === 'heard') { if (m.id !== earId || !(talking === 'voice' || early)) return; const t = (behind ? afterPhrase(m.text, rough, woke) : m.text).replace(/[\u2018\u2019]/g, "'").replace(/[^\x20-\x7e]/g, '').trim(); if (t) tell('words= ' + t); }
     else if (m.type === 'error') lost(m.text);
   };
   ears.postMessage({}); tell('ears on');
 } catch (e) { note('careful ears: ' + e.message); ears = null; } };
 // The careful text starts with "Hey Claude" itself, sometimes spelled in odd ways ("He called", "Hey, cords"). This gives back what comes after it.
 const NAME = /^(claude?s?|clau?d\w*|clawe?d|clod\w*|clouds?|cloths?|clothes|clot|clyde|call(ed|s)?|cords?|courts?|chords?|coach|quads?|quote|lord|card|cod|code|glad|club|clock|claws?)$/, ONE = /^(hey|hay|a|ac|pac|ay)(claude?\w*|clawe?d|clod|cloud|cord|court)s?$/, HEY = /^(hey|hay|he|hi|a|ay|eh|pay|i|okay|ok|aye|they|day|say|hate)$/;
-const afterPhrase = (text, rough) => {
+const afterPhrase = (text, rough, own) => { // own: it was opened with your own words, so those are what comes off
   const w = text.split(' '), b = w.map(x => x.toLowerCase().replace(/[^a-z']/g, ''));
-  for (let i = 0; i < Math.min(4, w.length); i++) if (ONE.test(b[i]) || /^cla?(ud|wd|od)/.test(b[i]) || NAME.test(b[i]) && i > 0 && HEY.test(b[i - 1])) return w.slice(i + 1).join(' ').replace(/^[^\w"']+/, '').replace(/^"(.*)"\W*$/, '$1');
+  if (!own) for (let i = 0; i < Math.min(4, w.length); i++) if (ONE.test(b[i]) || /^cla?(ud|wd|od)/.test(b[i]) || NAME.test(b[i]) && i > 0 && HEY.test(b[i - 1])) return w.slice(i + 1).join(' ').replace(/^[^\w"']+/, '').replace(/^"(.*)"\W*$/, '$1');
   // not there under any name: cut where the rest looks most like the rough version
   const plain = s => s.toLowerCase().replace(/[^a-z ]/g, ''), far = (a, c) => { let p = Array.from({ length: c.length + 1 }, (_, j) => j); for (let i = 1; i <= a.length; i++) { const q = [i]; for (let j = 1; j <= c.length; j++) q[j] = Math.min(p[j] + 1, q[j - 1] + 1, p[j - 1] + (a[i - 1] !== c[j - 1])); p = q; } return p[c.length]; };
-  let best = 0, low = Infinity; for (let i = 0; i <= Math.min(3, w.length - 1); i++) { const d = far(plain(w.slice(i).join(' ')), plain(rough)); if (d < low) { low = d; best = i; } } return w.slice(best).join(' ');
+  if (own) { let cut = 0, near = .5; const n = own.split(' ').length; for (let s = 0; s < 3; s++) for (let e = s + Math.max(1, n - 1); e <= Math.min(w.length, s + n + 1); e++) { const d = far(plain(w.slice(s, e).join(' ')), plain(own)) / own.length; if (d < near) { near = d; cut = e; } } if (cut) return w.slice(cut).join(' ').replace(/^[^\w"']+/, ''); }
+  let best = 0, low = Infinity; for (let i = 0; i <= Math.min(own ? 5 : 3, w.length - 1); i++) { const d = far(plain(w.slice(i).join(' ')), plain(rough)); if (d < low) { low = d; best = i; } } return w.slice(best).join(' ');
 };
 const stopMic = () => { clearInterval(watch); stream?.getTracks().forEach(t => t.stop()); stream = null; ctx?.close().catch(() => {}); ctx = null; };
 const startMic = async () => {
@@ -346,6 +350,25 @@ const endLesson = () => { lessons = null; keep(); worker?.postMessage({ type: 'l
 $('only').onchange = e => { if (e.target.checked && !set.print) return teach(); if (lessons) return endLesson(); set.only = e.target.checked; keep(); tellOwner(); paintVoice(); };
 $('teachDo').onclick = $('again').onclick = teach; $('teachLater').onclick = () => { set.later = true; keep(); paintVoice(); }; $('lessonStop').onclick = endLesson;
 
+// ---- your own words: to open it, to finish, to start over and to go back ----
+const KINDS = ['open', 'end', 'new', 'back'], MOST = 5; set.own = Object.assign({ open: [], end: [], new: [], back: [] }, set.own);
+const WHY = { short: 'Too short, it would go off all the time. Take two words or more', letters: 'Only English letters here, please', common: 'People say that all the time, so it would go off by mistake. Add another word', long: 'A bit long. Six words at most', twice: 'That one is there already', full: 'Five is the most. Remove one first', slow: 'Still getting ready. Try again in a moment' };
+const tellOwn = () => { tell('own clear'); for (const k of KINDS.slice(1)) for (const p of set.own[k]) tell('own ' + k + ' ' + p.replace(/\\/g, '').replace(/[^\x20-\x7e]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))); };
+const openOwn = () => worker?.postMessage({ type: 'open', phrases: set.own.open });
+const plainly = s => s.toLowerCase().replace(/\u2019/g, "'").replace(/[^\p{L}\p{N}' ]+/gu, ' ').replace(/\s+/g, ' ').trim();
+let asked = null; const canOpen = async text => { try { await startEngine(); } catch { return 'slow'; } return Promise.race([new Promise(r => { asked = m => { if (m.text === text) r(m.why); }; worker.postMessage({ type: 'check', text }); }), wait(4000).then(() => 'slow')]); };
+const paintOwn = () => { for (const f of document.querySelectorAll('.say')) { const k = f.dataset.k, ul = f.querySelector('ul'); ul.textContent = ''; set.own[k].forEach((p, i) => {
+  const li = document.createElement('li'), t = document.createElement('span'), x = document.createElement('button'); t.textContent = p; x.type = 'button'; x.setAttribute('aria-label', 'Remove ' + p); x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
+  x.onclick = () => { set.own[k].splice(i, 1); keep(); paintOwn(); k === 'open' ? openOwn() : tellOwn(); f.querySelector('input').focus(); }; li.append(t, x); ul.append(li); }); } };
+for (const f of document.querySelectorAll('.say')) f.onsubmit = async e => {
+  e.preventDefault(); const k = f.dataset.k, i = f.querySelector('input'), b = f.querySelector('.btn'), why = f.querySelector('.why'), text = i.value.replace(/\s+/g, ' ').replace(/^[\s"]+|[\s".,!?]+$/g, ''), p = plainly(text); why.textContent = ''; if (!p) return i.focus();
+  let no = KINDS.some(q => set.own[q].some(o => plainly(o) === p)) ? 'twice' : set.own[k].length >= MOST ? 'full' : p.split(' ').length > (k === 'open' ? 6 : 8) ? 'long' : k !== 'open' && p.length < 2 ? 'short' : '';
+  if (!no && k === 'open') { b.disabled = true; no = await canOpen(p); b.disabled = false; if (no === 'ok') no = ''; }
+  if (no) { why.textContent = WHY[no] || WHY.short; return i.focus(); }
+  set.own[k].push(text); keep(); i.value = ''; paintOwn(); k === 'open' ? openOwn() : tellOwn(); if (k === 'open' && !p.includes(' ')) why.textContent = 'Added. One word alone can go off when somebody just says it, two are safer.'; i.focus();
+};
+paintOwn();
+
 // ---- starting with Windows ----
 const bootState = async what => {
   const r = new Promise(ok => { startupReply = ok; }); await order('startup ' + what); const s = await Promise.race([r, wait(15000).then(() => 'slow')]); startupReply = null;
@@ -417,6 +440,7 @@ const paintShow = () => {
 };
 for (const r of document.getElementsByName('show')) r.onchange = () => { set.show = r.value; keep(); paintShow(); };
 for (const r of document.getElementsByName('how')) r.onchange = () => { set.type = r.value === 'type'; keep(); paintShow(); };
+for (const r of document.getElementsByName('waves')) { r.checked = r.value === set.waves; r.onchange = () => { set.waves = r.value; keep(); window.waves?.style(set.waves); }; } window.waves?.style(set.waves);
 for (const r of document.getElementsByName('theme')) r.onchange = () => { set.theme = r.value; keep(); desk?.theme?.(set.theme); paintTheme(); tell(look()); };
 windowsLight.onchange = () => { paintTheme(); tell(look()); };
 const paintBar = () => { $('bar').style.setProperty('--see', set.solid / 100); $('bar').style.setProperty('--big', Math.min(1.3, set.size / 100)); };
@@ -431,7 +455,7 @@ $('move').onclick = () => order('place').catch(x => note(x.message));
 $('back').onclick = () => { set.spot = ''; keep(); order('spot none').then(() => order('place')).catch(x => note(x.message)); };
 $('ease').value = set.ease; fill($('ease')); $('ease').oninput = e => { set.ease = +e.target.value; keep(); fill(e.target); worker?.postMessage({ type: 'ease', ease: set.ease }); };
 $('mic').onchange = e => { set.mic = e.target.value; keep(); if (live) restartMic(); };
-document.addEventListener('visibilitychange', () => worker?.postMessage({ type: 'seen', seen: !document.hidden }));
+document.addEventListener('visibilitychange', () => { worker?.postMessage({ type: 'seen', seen: !document.hidden }); tell('seen ' + (document.hidden ? 'off' : 'on')); });
 
 const boot = async () => {
   desk = await window.claude?.use?.('desktop');

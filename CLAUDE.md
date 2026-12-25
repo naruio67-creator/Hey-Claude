@@ -13,9 +13,10 @@ Say "Hey Claude" and talk or type to Claude from anywhere on the PC. This page i
 7. "New chat each time" off: every mode goes on in the last Hey Claude chat. On: every wake starts a new one, which then is the last one.
 8. It hangs up when told to, or after a quiet moment. The typing pop-up closes some seconds after the last key press (15, or what the owner sets), empty or half written, never while an answer is on the way. Claude's microphone is never left on out of sight.
 9. Nothing is ever said twice: "Hey Claude, what's the weather?" in one breath works, and so does waiting for the chime.
-10. When Claude's usage runs out it stays quiet until it is back.
-11. As easy as a phone, in dark and light. Purple, few things on each screen, short plain words. Show the owner a picture before changing the look.
-12. An update goes out only after the owner says OK.
+10. The owner can add his own words to open it, to finish, to start over and to go back (page "What you can say"). The class `Own` in `engine.js` hears the opening ones; the helper matches the others as whole sentences (`Own-Order`).
+11. When Claude's usage runs out it stays quiet until it is back.
+12. As easy as a phone, in dark and light. Purple, few things on each screen, short plain words. Show the owner a picture before changing the look.
+13. An update goes out only after the owner says OK.
 
 ## How it is put together
 
@@ -26,9 +27,10 @@ Say "Hey Claude" and talk or type to Claude from anywhere on the PC. This page i
 | `app/updater.js` | The only part that goes online: reads `updates/latest.json` here and fetches the files that changed, each checked by its fingerprint |
 | `app/web/` | The page: listening (`engine.js`, on the PC itself), the screens (`index.html`, `app.js`), `desk.js` (what the page may ask of Windows), `update.js` |
 | `app/web/ears.js` | The careful ears: a small speech model that writes down properly what was said before Claude could hear, or what Claude missed. Loaded at the wake, closed after ten minutes without a talk |
+| `app/web/waves.js` | The sound waves on Home: rings around the big button and strands that run through it (Settings, Look: Around, Across, Both, Off). Draws only while the window is open, and only as often as it must |
 | `app/helper.ps1` | Runs in Windows PowerShell 5.1 and works Claude's window through Windows UI Automation. Holds two C# parts: `Hc` (windows and keyboard) and `Bar` (paints the pop-up). C# 5 only, plain ASCII only |
 | `build/` | Packs the app and makes the setup file. The version number comes from `app/package.json` |
-| `lab/` | The glitch test: a stand-in for the Claude app, a watcher that writes down every 40 ms where all windows are, and about 50 checks. Runs on GitHub's real Windows machines |
+| `lab/` | The glitch test: a stand-in for the Claude app, a watcher that writes down every 10 ms where all windows are, and about 120 checks. Runs on GitHub's real Windows machines when something is pushed to the branch `lab` with the app to test in `app/`; `lab/which.txt` says which checks (`all` for all) |
 | `updates/latest.json` | What every installed copy looks at: version, notes, the commit that holds the files, and their fingerprints |
 
 Things that are easy to get wrong:
@@ -39,6 +41,7 @@ Things that are easy to get wrong:
 - A PowerShell function sees the variables of whoever called it. A helper function such as `Now` must read `$script:` names that nobody else uses.
 - Claude's microphone button shows right after the press, but Claude hears nothing until its Stop button and "Listening" are there, 0.3 to 3 seconds later. Never say "ok" (the go-ahead chime) before that. If someone is talking already at that moment, Claude's microphone is switched off until the sentence is over, and the app types the whole sentence (`Pass-On`).
 - Two chimes: a soft low one when "Hey Claude" was heard, the bright rising one when Claude can hear you. Each is written in the report. A new `AudioContext` for each chime, because an old one can go silent when another program opens the microphone.
+- PowerShell gives `-and` and `-or` the same rank and reads them from left to right. Always write brackets when both stand in one condition.
 - `GetAsyncKeyState` makes virus scanners nervous. Do not use it.
 - The page may not reach the internet at all. Keep it that way.
 - No personal details, email addresses or voice samples in this project. It is public.
