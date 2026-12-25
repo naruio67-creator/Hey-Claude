@@ -2,6 +2,28 @@
 
 Everything that changed in Hey Claude for Windows, newest first. Installed copies update themselves; you can also press **Settings, Updates, Check now**.
 
+## 5.0 (2026-12-25)
+
+**New**
+- **Claude Meter is a part of this app now.** It shows how much of your Claude plan is left: as a bar on your screen, a small bar, a plate on the taskbar, or only here in the app. One setup file, one icon by the clock, one update. You find it under **Settings, Meter**. If you have the separate Claude Meter, the app offers to move it in: warnings, projects and all other settings come along, and the old app is removed.
+- **"Hey Claude, how much do I have left?"** The app answers that by itself, in the pop-up and out loud, without using Claude for it. It also works by typing, and while your plan is used up.
+- **The numbers are on Home** too, and a click on them opens the Meter page.
+- **Warnings out loud.** When you reach one of your warning points, the app says it. You can switch that off, and it stays quiet while a program fills the screen, if you chose that.
+- **Quiet until the exact minute.** When your plan is used up, the app knows from the meter when Claude is there again, and wakes up right then.
+- **A purple theme for the meter,** dark and light, with a soft sound wave that moves while you and Claude talk. All 22 other themes are still there, with smoother movement, better light and sharper drawing.
+- **Type at any time.** In the typing pop-up you can write while Claude is still answering. Enter cuts Claude off and sends your new message, and a stop button only stops the answer.
+
+**Fixed**
+- **You can see whether you can type.** Click anywhere on the pop-up and the box lights up with a blinking cursor. Click away and it goes quiet, and what you wrote stays there.
+- Long sentences are written down properly now. Before, the app gave up on everything longer than nine seconds and fell back to a rough guess.
+- When Claude shows a message of its own over the chat, the app says so within two seconds. Before, it waited 14 seconds and then said that voice mode did not start.
+
+**Good to know**
+- The meter reads the numbers through Claude Code, Anthropic's own program, signed in to your account. If it is not on your PC yet, the Meter page helps you to set it up. This app never sees your password.
+
+**For the report**
+- Whether the meter is on, how it is shown, and the numbers it read.
+
 ## 4.3 (2026-12-25)
 
 **New**
