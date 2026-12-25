@@ -792,7 +792,7 @@ function Find-Claude($want) {
 # Its microphone button shows right after the press, but Claude only hears you once its Stop button and "Listening" are there. Words said in between are lost, so only then is it ready.
 $unsure = 0
 function Start-Voice($h, $ms) { # presses the voice button and waits until Claude listens. Says how it went.
-  $c = [Diagnostics.Stopwatch]::StartNew(); $presses = 0; $at = 0; $b = @(); $mic = 0; $stop = 0; $listen = 0; $mute = $false; $muteAt = 0; $again = 0; $known = @{}; $hidden = 0; $late = $(if ($script:unsure) { 1500 } else { 3500 }); [Sound]::Follow(@(Claude-Ids)); [Sound]::Mark()
+  $c = [Diagnostics.Stopwatch]::StartNew(); $presses = 0; $at = 0; $b = @(); $mic = 0; $stop = 0; $listen = 0; $mute = $false; $muteAt = 0; $again = 0; $known = @{}; $menu = $false; $hidden = 0; $late = $(if ($script:unsure) { 1500 } else { 3500 }); [Sound]::Follow(@(Claude-Ids)); [Sound]::Mark()
   while ($c.ElapsedMilliseconds -lt $ms) {
     Hold-Back; if (Quit) { return @{ how = 'quit'; names = ''; mute = $mute } }
     try { $b = @(Buttons $h $isPressable) } catch { Start-Sleep -Milliseconds 200; continue }
@@ -813,8 +813,8 @@ function Start-Voice($h, $ms) { # presses the voice button and waits until Claud
       Start-Sleep -Milliseconds 40; continue
     }
     $v = Pick $b $voiceNames $never; if ($v -and $mic) { Say 'note' ('voice mode went off again after ' + ($c.ElapsedMilliseconds - $mic) + ' ms, so once more'); $mic = 0; $stop = 0; $listen = 0; $mute = $false; $at = -3000 }      # the page changed under it, for example
-    if (-not $presses) { foreach ($x in $b) { $known[$x.Name] = 1 } }
-    elseif (-not $v -and $b.Count -and $known.Count -and -not (Pick $b $sideNames $null) -and $b.Count -lt $known.Count) { # neither its own buttons nor the voice button are left: something lies over them
+    if (-not $presses) { $known = @{}; foreach ($x in $b) { $known[$x.Name] = 1 }; $menu = [bool](Pick $b $sideNames $null) }
+    elseif (-not $v -and $menu -and $b.Count -and -not (Pick $b $sideNames $null) -and $b.Count -lt $known.Count) { # neither its own buttons nor the voice button are left: something lies over them
       $n = $c.ElapsedMilliseconds; if (-not $hidden) { $hidden = $n } elseif ($n - $hidden -gt 1300) { return @{ how = 'asks'; mute = $mute; names = ((@($b | ForEach-Object { $_.Name } | Where-Object { $_ -and $_.Length -le 24 -and -not $known.ContainsKey($_) } | Select-Object -Unique -First 6) -join ' | ') -replace '[^\x20-\x7e]', '') } }
     } else { $hidden = 0 }
     if ($v -and $v.On -and $presses -lt 3 -and ($presses -eq 0 -or $c.ElapsedMilliseconds - $at -gt 3000)) { try { [Sound]::Mark(); Press $v; $presses++; $at = $c.ElapsedMilliseconds } catch { } }

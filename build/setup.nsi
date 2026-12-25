@@ -67,6 +67,7 @@ Function ${un}CloseIt ; ask a running copy to finish: it hangs up and puts Claud
       ${ExitDo}
     ${EndIf}
   ${Loop}
+  nsExec::Exec 'taskkill /F /IM "HeyClaudeMeter.exe"'   ; the meter ends together with the app; this is only for one that did not
 FunctionEnd
 !macroend
 !insertmacro CLOSE ""
