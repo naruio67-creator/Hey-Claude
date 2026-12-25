@@ -405,7 +405,7 @@ public static class Bar {
   static int Beside(int i, int way) { int n = Math.Max(0, Math.Min(text.Length, i + way)); if (n > 0 && n < text.Length && char.IsLowSurrogate(text[n]) && char.IsHighSurrogate(text[n - 1])) n += way; return n; }      // one character on; a picture character counts as one
   static int Word(int i, int way) { if (way < 0) { while (i > 0 && text[i - 1] == ' ') i--; while (i > 0 && text[i - 1] != ' ') i--; } else { while (i < text.Length && text[i] != ' ') i++; while (i < text.Length && text[i] == ' ') i++; } return i; }
   // While you are writing something, nothing may close it. SinceKey: how long ago you pressed a key in it, or clicked in it, in ms.
-  static int keyAt; public static int SinceKey { get { int k = keyAt; if (k == 0) return int.MaxValue; int d = unchecked(Environment.TickCount - k); return d < 0 ? int.MaxValue : d; } }
+  static int keyAt; public static int SinceKey { get { int k = keyAt; if (k == 0) return int.MaxValue; int d = unchecked(Environment.TickCount - k); return d == -1 ? 0 : d < 0 ? int.MaxValue : d; } }      // -1: this very moment, because Touch rounds up by one; that must not look like "never", or it closes while you type
   static IntPtr home; public static IntPtr Home { set { home = value; } }      // the window you came from. When the pop-up closes with the keyboard in it, that one gets it at once, before Windows gives it to whatever lies on top
   public static volatile bool Under;      // the mouse is on an answer in the typing pop-up: it is being read, or you are about to type again
   public static bool Draft { get { lock (gate) return text.Trim().Length > 0 || outbox.Count > 0; } }
