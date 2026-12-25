@@ -1,0 +1,44 @@
+# Hey Claude for Windows
+
+Say "Hey Claude" and talk or type to Claude from anywhere on the PC. This page is for whoever (or whichever Claude) works on the app next.
+
+## What the owner wants from it
+
+1. It wakes only for the owner's voice, every time "Hey Claude" is said.
+2. Nothing jumps up that was not asked for: not this app's window, not Claude's.
+3. Closed or minimized, only the icon by the clock is left. It never stops by itself.
+4. If Claude's window is in view already, for example on a second monitor, it stays right there. It only must not take the keyboard.
+5. When a conversation ends, the person is back in the window they were in.
+6. Three ways to show (Pop-up, Background, Full Claude) and two ways to use it (Talk, Type).
+7. "New chat each time" off: every mode goes on in the last Hey Claude chat. On: every wake starts a new one, which then is the last one.
+8. It hangs up when told to, or after a quiet moment, never while someone is typing. Claude's microphone is never left on out of sight.
+9. When Claude's usage runs out it stays quiet until it is back.
+10. As easy as a phone, in dark and light. Short, plain words.
+11. An update goes out only after the owner says OK.
+
+## How it is put together
+
+| Part | What it does |
+|---|---|
+| `app/boot.js` | Starts the newest good version: the installed one, or a newer one that came in as an update. An update that fails to start twice is set aside |
+| `app/main.js` | The window, the icon by the clock, the shortcut, starting with Windows, and the helper |
+| `app/updater.js` | The only part that goes online: reads `updates/latest.json` here and fetches the files that changed, each checked by its fingerprint |
+| `app/web/` | The page: listening (`engine.js`, on the PC itself), the screens (`index.html`, `app.js`), `desk.js` (what the page may ask of Windows), `update.js` |
+| `app/helper.ps1` | Runs in Windows PowerShell 5.1 and works Claude's window through Windows UI Automation. Holds two C# parts: `Hc` (windows and keyboard) and `Bar` (paints the pop-up). C# 5 only, plain ASCII only |
+| `build/` | Packs the app and makes the setup file. The version number comes from `app/package.json` |
+| `updates/latest.json` | What every installed copy looks at: version, notes, the commit that holds the files, and their fingerprints |
+
+Things that are easy to get wrong:
+- Electron hides a window without giving the front to another one, so a hidden window can still be the "front" window. Never bring back a window without checking that it is really shown (`Hc.Shown`, `Hc.Back`).
+- A link from outside (`claude://`) pulls Claude to the front. Press the chat in Claude's sidebar first, and use a link only when that fails.
+- `GetAsyncKeyState` makes virus scanners nervous. Do not use it.
+- The page may not reach the internet at all. Keep it that way.
+- No personal details, email addresses or voice samples in this project. It is public.
+
+## Putting out a new version
+
+1. Change the files in `app/` and raise the version in `app/package.json` and in `app/web/app.js`.
+2. Test it. The workflow "Glitch test" runs the known trouble cases on a real Windows machine.
+3. Commit `app/` and note that commit's id.
+4. Run `python3 build/feed.py <that commit> "<what is new, one or two short sentences>"`, commit `updates/latest.json` and push. Installed copies pick it up within a day, or at once with Settings, Check now.
+5. "Make the setup file" builds and tries the installer. Attach the result to a new release by hand.

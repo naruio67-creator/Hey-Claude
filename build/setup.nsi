@@ -20,13 +20,13 @@ RequestExecutionLevel user
 ManifestDPIAware true
 ManifestSupportedOS all
 BrandingText "Made by Rad. Not made by Anthropic."
-VIProductVersion 3.2.0.0
+VIProductVersion ${VER}.0
 VIAddVersionKey ProductName "Hey Claude"
 VIAddVersionKey FileDescription "Hey Claude Setup"
 VIAddVersionKey CompanyName "Rad"
 VIAddVersionKey LegalCopyright "Made by Rad. Not made by Anthropic."
-VIAddVersionKey FileVersion "3.2.0"
-VIAddVersionKey ProductVersion "3.2.0"
+VIAddVersionKey FileVersion "${VER}"
+VIAddVersionKey ProductVersion "${VER}"
 !define MUI_ICON "..\app\icon.ico"
 !define MUI_UNICON "..\app\icon.ico"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "side.bmp"
@@ -93,7 +93,7 @@ Section
   CreateShortcut "$SMPROGRAMS\Hey Claude.lnk" "$INSTDIR\Hey Claude.exe"
   CreateShortcut "$DESKTOP\Hey Claude.lnk" "$INSTDIR\Hey Claude.exe"
   WriteRegStr HKCU "${KEY}" DisplayName "Hey Claude"
-  WriteRegStr HKCU "${KEY}" DisplayVersion "3.2.0"
+  WriteRegStr HKCU "${KEY}" DisplayVersion "${VER}"
   WriteRegStr HKCU "${KEY}" Publisher "Rad"
   WriteRegStr HKCU "${KEY}" DisplayIcon "$INSTDIR\Hey Claude.exe"
   WriteRegStr HKCU "${KEY}" InstallLocation "$INSTDIR"

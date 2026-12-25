@@ -27,7 +27,8 @@ jobs:
       - name: Make the setup file
         run: |
           choco install nsis -y --no-progress | Select-Object -Last 3
-          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" -V2 "-DOUT=$PWD\out\Hey Claude Setup.exe" "-DSRC=$PWD\out\app" build\setup.nsi
+          $ver = (Get-Content app/package.json -Raw | ConvertFrom-Json).version
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" -V2 "-DVER=$ver" "-DOUT=$PWD\out\Hey Claude Setup.exe" "-DSRC=$PWD\out\app" build\setup.nsi
           if ($LASTEXITCODE) { throw 'the setup file was not made' }
           Get-FileHash 'out\Hey Claude Setup.exe' | Format-List
       - name: Install it and start it
