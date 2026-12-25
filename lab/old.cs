@@ -1,5 +1,6 @@
 // Test stand-in for the separate meter that was there before, not the real program. As ClaudeMeter.exe it only runs; as unins000.exe it takes its folder away, the way the real uninstaller does.
 using System; using System.Diagnostics; using System.IO; using System.Threading;
+[assembly: System.Reflection.AssemblyProduct("Claude Meter")]      // this is how the app knows it from other programs of the same name
 static class Old {
   static int Main(string[] a) {
     string me = Process.GetCurrentProcess().MainModule.FileName, name = Path.GetFileNameWithoutExtension(me);

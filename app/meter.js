@@ -14,7 +14,8 @@ const start = () => {
 const stop = (ms = 3000) => { const c = child; if (!c) return Promise.resolve(); child = null; return new Promise(ok => { const t = setTimeout(() => { try { c.kill(); } catch {} ok(); }, ms); c.done = () => { clearTimeout(t); ok(); }; try { c.stdin.end('quit\n'); } catch {} }); };
 // The separate Claude Meter that was there before: is it on this PC, and off with it. Its settings and projects stay, this one goes on with them.
 const ask = flag => new Promise(ok => { if (!fs.existsSync(EXE)) return ok('none'); try { execFile(EXE, [flag], { timeout: 90000 }, (e, out) => ok((/^old\t"?([^"\r\n]*)/m.exec(out || '') || [])[1] || (e ? 'failed: ' + e.message : 'none'))); } catch (e) { ok('failed: ' + e.message); } });
+const OLD = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Claude Meter', 'unins000.exe');
 module.exports = {
-  there: () => fs.existsSync(EXE), on: () => want, last, hear: f => { hear = f; }, old: () => ask('--old'), retire: () => ask('--retire'), stop: () => { want = false; return stop(); },
+  there: () => fs.existsSync(EXE), on: () => want, last, hear: f => { hear = f; }, old: async () => fs.existsSync(OLD) ? 'installed' : want ? 'none' : ask('--old'), retire: () => ask('--retire'), stop: () => { want = false; return stop(); },
   turn: on => { want = !!on; if (want) { falls = []; start(); } else { delete last.usage; return stop(); } }, tell: line => { if (child && ORDER.test(line)) child.stdin.write(line + '\n'); }
 };
