@@ -1,6 +1,6 @@
 // node lab/run.mjs <part> <parts> [names]: sets off the known glitches on purpose and judges them from the watcher's samples.
-import { spawn, execFileSync } from 'child_process'; import path from 'path'; import fs from 'fs';
-const [part, parts, ...asked] = process.argv.slice(2), P = +part, N = +parts;
+import { spawn, execFileSync } from 'child_process'; import path from 'path'; import fs from 'fs'; import meterChecks from './meter.mjs';
+const [part, parts, ...given] = process.argv.slice(2), P = +part, N = +parts, METER = given.includes('+meter'); let asked = given.filter(a => a !== '+meter');   // +meter: everything with the meter switched on
 const wait = ms => new Promise(r => setTimeout(r, ms)), OUT = path.resolve('out', 'lab-' + part), SHOTS = path.join(OUT, 'shots');
 const lines = []; const print = t => { console.log(t); lines.push(t); };
 class Cannot extends Error {}                                  // the machine or the test itself could not do it: not the app's fault, and never a pass
@@ -47,7 +47,10 @@ const events = async (from = 0) => (await js('__lab.events')).filter(e => e[0] >
 const heard = (re, from, ms, no) => until('', async () => { const L = await events(from); if (no) { const bad = L.find(e => no.test(e.x)); if (bad) throw new Error('the app said "' + bad.x.slice(0, 160) + '"'); } return L.find(e => re.test(e.x)); }, ms, 80);
 const state = () => js("document.getElementById('stateText').textContent");
 const choose = async (show, type, fresh, more = {}) => { await js(`Object.assign(__lab.set, ${JSON.stringify({ show, type, ...(fresh == null ? {} : { fresh }), ...more })}); __lab.keep(); document.getElementById('fresh').checked = __lab.set.fresh; __lab.paintShow?.(); __lab.tell?.('hang ' + __lab.set.hang); 1`); };
-let older = []; const likeNew = async () => { // the page and its Windows part start over with nothing remembered: no last chat
+const EXE = path.resolve('out/app/Hey Claude.exe'), HOME = path.join(process.env.APPDATA, 'Hey Claude'); let app = null, died = null, older = [];
+const startApp = async (more = []) => { died = null; const c = app = spawn(EXE, ['--remote-debugging-port=' + PORT, '--use-fake-device-for-media-stream', '--use-file-for-fake-audio-capture=' + path.join(OUT, 'quiet.wav'), ...more], { stdio: 'ignore' }); c.on('exit', x => { if (app === c) died = x ?? 'a kill'; }); await connect(); await hook();
+  if (!await until('', () => js("/ready: /.test(__lab.diary.join('\\n'))"), 60000, 250)) throw new Cannot('the Windows part of the app did not start: ' + (await js("__lab.diary.join(' / ')"))); await wait(200); if (!/^(Listening|Getting|Starting)/.test(await state())) await js("document.getElementById('power').click(), 1"); if (!await until('', async () => await state() === 'Listening', 60000, 250)) throw new Cannot('the app does not listen: ' + await state()); await wait(300); };
+const likeNew = async () => { // the page and its Windows part start over with nothing remembered: no last chat
   older = older.concat(await events()); await js("localStorage.clear(), localStorage.setItem('hey-claude', JSON.stringify({ on: true, ran: true, fresh: false, later: true })), 1"); await cdp('Page.reload'); await wait(700);
   if (!await until('', () => js("typeof __lab === 'undefined' && document.readyState === 'complete' && !!document.getElementById('power')?.onclick").catch(() => false), 20000, 150)) throw new Cannot('the page did not start over'); await hook(); await up(); };
 const up = async () => { if (!await until('', () => js("/ready: /.test(__lab.diary.join('\\n'))"), 60000, 200)) throw new Cannot('the Windows part of the app did not start: ' + (await js("__lab.diary.join(' / ')"))); if (!await until('', async () => await state() === 'Listening', 60000, 200)) throw new Cannot('the app does not listen: ' + await state()); await wait(300); };
@@ -375,6 +378,9 @@ check("d8 another window right over the app's: said once, and once when it can b
   const inDiary = (await events(t1)).filter(e => /^covered\b/.test(e.x)).length; if (inDiary) bad.push(`${inDiary} of the lines are in the diary`); return { ok: !bad.length, zero: t1, from: t1 - 300, note: did.join('; '), saw: bad.length ? bad.join('; ') : `one "yes" after ${secs(A[0][0] - t1)}, one "no" after ${secs(C[0][0] - t3)}, nothing in between, and both talks worked` };
 });
 
+// M: the meter inside Hey Claude, in a file of its own
+const meter = meterChecks({ check, tool, js, fake, now, samples, spells, tellSpells, choose, scene, wake, heard, events, state, idle, talk, type, talkStart, talkEnd, typeStart, typeSend, answered, barX, said, inject, injectBoth, since, tellLanded, words, converse, elsewhere, landed, recentTop, until, wait, secs, open, shown, covered, shot, startApp, connect, windows, clickNormal, mouseAway, clickOn, Cannot, PORT, EXE, HOME, OUT, SHOTS, LAY, TOOL, app: () => app, screen: () => screen, keepEvents: async () => { older = older.concat(await events().catch(() => [])); }, forget: () => { last = null; } });
+
 // LOOK: what can be said about the pictures without a person: cut or overlapping words, the fonts really used, sharpness, the icon. Only by name
 const MEASURE = `(() => { const out = { cut: [], over: [], n: 0 }, pen = document.createElement('canvas').getContext('2d'), all = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (w.nextNode()) { const n = w.currentNode, t = n.nodeValue.replace(/\\s+/g, ' ').trim(), e = n.parentElement; if (!t || !e.getClientRects().length || getComputedStyle(e).visibility === 'hidden' || /^(SCRIPT|STYLE|TEXTAREA|OPTION)$/.test(e.tagName)) continue; const r = document.createRange(); r.selectNodeContents(n); const q0 = r.getBoundingClientRect(); if (q0.width < 1 || q0.height < 1 || getComputedStyle(e).opacity === '0') continue; out.n++; let b = q0; if (r.getClientRects().length === 1) { const cs = getComputedStyle(e); pen.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily; const k = pen.measureText(n.nodeValue.trim()), base = q0.top + (q0.height - k.fontBoundingBoxAscent - k.fontBoundingBoxDescent) / 2 + k.fontBoundingBoxAscent; b = { left: q0.left, right: q0.right, top: base - k.actualBoundingBoxAscent, bottom: base + k.actualBoundingBoxDescent }; }
@@ -399,21 +405,18 @@ check('look the bar with an answer', 0, async () => {
 
 // ---- run ----
 const hit = (name, a) => /^[a-z]\d*$/i.test(a) ? new RegExp('^' + a + (/\d$/.test(a) ? '\\b' : '\\d'), 'i').test(name) : name.toLowerCase().includes(a.toLowerCase());   // "a" or "a1" is a group, anything else a part of the name
-const mine = asked.length && asked[0] !== 'all' ? checks.filter(c => asked.some(a => hit(c.name, a))).filter((c, i) => i % N === P - 1) : checks.filter(c => c.share === P);
+const mine = asked.length && !asked.includes('all') ? checks.filter(c => asked.some(a => hit(c.name, a))).filter((c, i) => i % N === P - 1) : checks.filter(c => c.share === P);
 if (process.env.LAB_LIST) { console.log(mine.length); process.exit(0); }
 if (!mine.length) { console.log('nothing to do for this part'); process.exit(0); }
 fs.rmSync(OUT, { recursive: true, force: true }); fs.mkdirSync(SHOTS, { recursive: true }); const results = []; const t00 = Date.now(); const T = () => ((Date.now() - t00) / 1000).toFixed(0).padStart(4) + ' s  ';
-const say = t => print(T() + t); let app, normal, second, fatal = '';
+const say = t => print(T() + t); let normal, second, fatal = '';
 try {
   { const n = 16000 * 20, b = Buffer.alloc(44 + n * 2); b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(16000, 24); b.writeUInt32LE(32000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40); for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.random() * 12 - 6), 44 + i * 2); fs.writeFileSync(path.join(OUT, 'quiet.wav'), b); }   // a quiet room for the microphone
   normal = spawn(TOOL, ['normal', 'Normal window', ...LAY.normal.map(String)], { stdio: 'ignore' }); second = spawn(TOOL, ['normal', 'Second window', '900', '300', '700', '600', 'min'], { stdio: 'ignore' }); startEyes(); say('screen ' + await tool('screen 1920 1080')); say(await tool('tidy'));
   for (const [k, v] of [['', 'URL:claude'], ['shell\\open\\command', `"${CLAUDE}" "%1"`]]) execFileSync('reg', ['add', 'HKCU\\Software\\Classes\\claude' + (k && '\\' + k), '/ve', '/d', v, '/f'], { stdio: 'ignore' }); execFileSync('reg', ['add', 'HKCU\\Software\\Classes\\claude', '/v', 'URL Protocol', '/d', '', '/f'], { stdio: 'ignore' });
   await startFake({}); say('the stand-in is up: ' + JSON.stringify(await info()));
-  const home = path.join(process.env.APPDATA, 'Hey Claude'); fs.mkdirSync(home, { recursive: true }); fs.writeFileSync(path.join(home, 'window.json'), JSON.stringify({ auto: false, told: true, bounds: { x: LAY.app[0], y: LAY.app[1], width: LAY.app[2], height: LAY.app[3] } }));   // no updates in the middle of a test
-  const exe = path.resolve('out/app/Hey Claude.exe'); app = spawn(exe, ['--remote-debugging-port=' + PORT, '--use-fake-device-for-media-stream', '--use-file-for-fake-audio-capture=' + path.join(OUT, 'quiet.wav')], { stdio: 'ignore' }); let died = null; app.on('exit', c => { died = c; });
-  await connect(); await hook(); const version = await js("document.getElementById('version').textContent"); say('the app is up: ' + version); fs.writeFileSync(path.join(OUT, 'version.txt'), version);
-  if (!await until('', () => js("/ready: /.test(__lab.diary.join('\\n'))"), 60000, 250)) throw new Cannot('the Windows part of the app did not start: ' + (await js("__lab.diary.join(' / ')"))); say('its Windows part is ready');
-  await js("document.getElementById('power').click(), 1"); if (!await until('', async () => await state() === 'Listening', 60000, 250)) throw new Cannot('the app does not listen: ' + await state()); say('it listens'); await wait(500);
+  fs.mkdirSync(HOME, { recursive: true }); fs.writeFileSync(path.join(HOME, 'window.json'), JSON.stringify({ auto: false, told: true, meter: METER, meterLater: true, bounds: { x: LAY.app[0], y: LAY.app[1], width: LAY.app[2], height: LAY.app[3] } }));   // no updates in the middle of a test
+  if (METER) await meter.ready(); await startApp(); const version = await js("document.getElementById('version').textContent"); say('the app is up: ' + version + (METER ? ', with the meter on' : '')); fs.writeFileSync(path.join(OUT, 'version.txt'), version); say('its Windows part is ready and it listens'); await wait(500);
   (async () => { for (;;) { await wait(110); if (!alarm) continue; try { const s = await now(); for (const a of [alarm, alarm?.also]) if (a && !a.done && a.f(s)) { a.done = true; await shot(alarm.check + ' - ' + a.name); } } catch {} } })();
   for (const c of mine) {
     const t = Date.now(); let r; alarm = null; try { r = await Promise.race([(async () => { const p = c.f(); return await p; })(), wait(170000).then(() => { throw new Cannot('it took longer than 170 s'); })]); r.status = r.ok ? 'ok' : 'FAIL'; } catch (e) { r = { status: e instanceof Cannot ? 'CANNOT' : 'FAIL', saw: e.message }; if (!(e instanceof Cannot)) await shot(c.name + ' - failed'); }

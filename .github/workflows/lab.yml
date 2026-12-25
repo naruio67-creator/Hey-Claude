@@ -5,10 +5,20 @@ on:
 permissions:
   contents: read
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs: { list: '${{ steps.p.outputs.list }}', n: '${{ steps.p.outputs.n }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: lab, sparse-checkout-cone-mode: true }
+      - id: p
+        run: n=$(cat lab/parts.txt); echo "n=$n" >> $GITHUB_OUTPUT; echo "list=[$(seq -s, 1 $n)]" >> $GITHUB_OUTPUT
   test:
+    needs: plan
     runs-on: windows-latest
-    timeout-minutes: 14
-    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] } }
+    timeout-minutes: 16
+    strategy: { fail-fast: false, matrix: { part: '${{ fromJSON(needs.plan.outputs.list) }}' } }
     defaults: { run: { shell: pwsh } }
     steps:
       - uses: actions/checkout@v4
@@ -16,7 +26,7 @@ jobs:
         with: { node-version: 22 }
       - id: mine
         run: |
-          $env:LAB_LIST = '1'; $n = node lab/run.mjs ${{ matrix.part }} 14 @(Get-Content lab/which.txt | Where-Object { $_ })
+          $env:LAB_LIST = '1'; $n = node lab/run.mjs ${{ matrix.part }} ${{ needs.plan.outputs.n }} @(Get-Content lab/which.txt | Where-Object { $_ })
           "checks for this part: $n"; "n=$n" >> $env:GITHUB_OUTPUT
       - name: Get the engine and check it
         if: steps.mine.outputs.n != '0'
@@ -33,9 +43,11 @@ jobs:
           node lab/page/node_modules/esbuild/bin/esbuild lab/page/page.js --bundle --minify --log-level=warning --outfile=lab/fake/page.bundle.js; if ($LASTEXITCODE) { throw 'the page was not built' }
           Copy-Item engine out/stand-in -Recurse; Rename-Item out/stand-in/electron.exe claude.exe; Remove-Item out/stand-in/resources/default_app.asar; Copy-Item lab/fake out/stand-in/resources/app -Recurse
           & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /optimize /out:out\tool.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll lab\tool.cs; if ($LASTEXITCODE) { throw 'the watcher was not built' }
+          foreach ($x in 'code', 'old') { & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /optimize /out:out\$x.exe lab\$x.cs; if ($LASTEXITCODE) { throw "the stand-in $x was not built" } }
+          if (Test-Path lab\tests.exe) { Copy-Item lab\tests.exe out\tests.exe }
       - name: Set off the glitches
         if: steps.mine.outputs.n != '0'
-        run: node lab/run.mjs ${{ matrix.part }} 14 @(Get-Content lab/which.txt | Where-Object { $_ })
+        run: node lab/run.mjs ${{ matrix.part }} ${{ needs.plan.outputs.n }} @(Get-Content lab/which.txt | Where-Object { $_ })
       - uses: actions/upload-artifact@v4
         if: always() && steps.mine.outputs.n != '0'
         with: { name: 'part-${{ matrix.part }}', path: 'out/lab-*', if-no-files-found: ignore }

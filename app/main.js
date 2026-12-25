@@ -105,9 +105,16 @@ const upApply = async () => {
   app.relaunch({ args }); await quit('restarting for version ' + upd.version);
 };
 Object.assign(asks, { 'update-state': updState, 'update-check': () => { upCheck(true); }, 'update-apply': () => { upApply(); }, 'update-auto': on => { kept.auto = !!on; keep(); if (on) upCheck(); }, 'news-seen': () => { kept.seen = updater.mine; keep(); } });
+// ---- the meter: how much of the Claude plan is left ----
+const meter = require('./meter.js'); meter.hear((tag, text) => { if (tag === 'open') show('the meter\'s menu'); send('meter', tag, text); });
+const meterOn = on => { kept.meter = !!on; keep(); return meter.turn(kept.meter); };
+Object.assign(asks, {
+  'meter-state': async () => ({ there: meter.there(), on: !!kept.meter, old: kept.meter ? 'none' : await meter.old(), later: !!kept.meterLater, ...meter.last }), 'meter-on': on => { meterOn(on); }, 'meter-tell': line => meter.tell(String(line)), 'meter-later': () => { kept.meterLater = true; keep(); },
+  'meter-move': async () => { const how = await meter.retire(); wrote('the separate Claude Meter: ' + how); if (how === 'gone' || how === 'none') meterOn(true); return how; }
+});
 ipcMain.handle('hey', (e, what, ...a) => { if (e.senderFrame?.url.startsWith('hey://app/') && Object.hasOwn(asks, what)) return asks[what](...a); });
 
-const quit = async why => { if (quitting) return; quitting = true; wrote('ended: ' + why); if (loaded) updater.good(); win?.hide(); await stopHelper(); app.quit(); };
+const quit = async why => { if (quitting) return; quitting = true; wrote('ended: ' + why); if (loaded) updater.good(); win?.hide(); await Promise.all([stopHelper(), meter.stop()]); app.quit(); };
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.wasm': 'application/wasm', '.txt': 'text/plain', '.woff2': 'font/woff2' };
 const CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:";
 
@@ -130,7 +137,7 @@ else {
     session.defaultSession.setPermissionRequestHandler((w, p, yes, d) => yes(p === 'clipboard-sanitized-write' || p === 'media' && sound(d)));
     session.defaultSession.setPermissionCheckHandler((w, p, o, d) => p === 'clipboard-sanitized-write' || p === 'media' && sound(d));
     try { tray = new Tray(path.join(__dirname, 'icon.ico')); tray.setToolTip('Hey Claude'); tray.on('click', () => show('the icon by the clock')); tray.on('double-click', () => show('the icon by the clock')); menu(); } catch {}
-    open(says(HIDDEN));
+    open(says(HIDDEN)); if (kept.meter) meter.turn(true);
     win.webContents.once('did-finish-load', () => { loaded = true; setTimeout(() => { if (!quitting && !win.webContents.isCrashed()) updater.good(); }, 12000); setTimeout(upCheck, 15000); });
     setInterval(() => { if (Date.now() - lastCheck > 24 * 3600e3) upCheck(); }, 600e3);
   });
