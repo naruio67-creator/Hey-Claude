@@ -7,7 +7,7 @@ $AppTitle = '%%TITLE%%'
 $ownName = '(^|\W )' + [regex]::Escape($AppTitle) + '( \(Artifact\))?$'      # this app's own window, "Claude . Hey Claude": never the one to press
 $otherApp = '^Claude [' + [char]0xB7 + [char]0x2022 + [char]0x22C5 + '] '     # other small apps that run inside Claude
 $pipe = New-Object IO.StreamWriter([Console]::OpenStandardOutput(), (New-Object Text.UTF8Encoding($false))); $pipe.AutoFlush = $true; $pipe = [IO.TextWriter]::Synchronized($pipe)      # two parts of this helper write to it
-function Say($tag, $text) { try { $pipe.WriteLine($tag + "`t" + (([string]$text) -replace '[\r\n\t]+', ' ')) } catch { } }
+function Say($tag, $text) { try { [Tr]::T('say ' + $tag + ' ' + $text) } catch { }; try { $pipe.WriteLine($tag + "`t" + (([string]$text) -replace '[\r\n\t]+', ' ')) } catch { } }
 
 $native = $true; $lastChat = ''; $trayOnly = $false; $wasGone = $false; $tabFail = $false; $hangAfter = 6000; $guard = ''; $watch = $null; $since = [Diagnostics.Stopwatch]::StartNew()
 try {
@@ -16,6 +16,9 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
+public static class Tr { static readonly System.Diagnostics.Stopwatch c = System.Diagnostics.Stopwatch.StartNew(); static readonly List<string> all = new List<string>(); static readonly long zero = (DateTime.UtcNow.Ticks - 621355968000000000L) / 10000;
+  public static void T(string s) { double t = c.Elapsed.TotalMilliseconds; lock (all) { if (all.Count > 60000) all.RemoveRange(0, 20000); all.Add((zero + t).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " " + s); } }
+  public static void Dump(string file) { lock (all) System.IO.File.WriteAllText(file, string.Join("\n", all.ToArray())); } }
 public class HcWin { public IntPtr Handle; public uint Pid; public string Title; public int Area; public bool Visible; public bool Iconic; }
 public static class Hc {
   delegate bool EnumProc(IntPtr h, IntPtr l);
@@ -210,7 +213,7 @@ public static class Hc {
   static IntPtr asked; static bool his;      // watched is -1 while Claude is still being opened: then it is any window of Claude's
   static bool Claudes(IntPtr h) { if (h == asked) return his; asked = h; his = false; try { uint pid; GetWindowThreadProcessId(h, out pid); his = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName.ToLowerInvariant() == "claude"; } catch { } return his; }
   public static void Guard(IntPtr claude, IntPtr home, bool lower, IntPtr above) {
-    lock (post) { watched = claude; owner = home; sink = lower; over = above; if (claude != IntPtr.Zero && (guard == null || !guard.IsAlive)) { guard = new System.Threading.Thread(Stand); guard.IsBackground = true; guard.Priority = System.Threading.ThreadPriority.AboveNormal; guard.Start(); } }
+    lock (post) { Tr.T("guard " + (claude == IntPtr.Zero ? "off" : "on")); watched = claude; owner = home; sink = lower; over = above; if (claude != IntPtr.Zero && (guard == null || !guard.IsAlive)) { guard = new System.Threading.Thread(Stand); guard.IsBackground = true; guard.Priority = System.Threading.ThreadPriority.AboveNormal; guard.Start(); } }
   }
   [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
   [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint ms);
@@ -220,7 +223,7 @@ public static class Hc {
   static void Look() {
     for (;;) {
       IntPtr c, to, up; bool low; lock (post) { c = watched; to = owner; up = over; low = sink; if (c == IntPtr.Zero) { guard = null; return; } }
-      IntPtr f = Foreground(); if (f == c || c == new IntPtr(-1) && f != to && f != IntPtr.Zero && Claudes(f)) { if (to != c && Shown(to)) { INPUT[] i = new INPUT[1]; SendInput(1, i, Marshal.SizeOf(typeof(INPUT))); SetForegroundWindow(to); if (!low && up != IntPtr.Zero && Shown(up)) SetWindowPos(c, up, 0, 0, 0, 0, 0x13); } }
+      IntPtr f = Foreground(); if (f == c || c == new IntPtr(-1) && f != to && f != IntPtr.Zero && Claudes(f)) { if (to != c && Shown(to)) { INPUT[] i = new INPUT[1]; Tr.T("guard: claude in front"); SendInput(1, i, Marshal.SizeOf(typeof(INPUT))); bool okf = SetForegroundWindow(to); Tr.T("guard: gave it back " + okf + ", now " + (GetForegroundWindow() == to ? "ours" : GetForegroundWindow().ToString())); if (!low && up != IntPtr.Zero && Shown(up)) SetWindowPos(c, up, 0, 0, 0, 0, 0x13); } }
       else if (f != IntPtr.Zero && f != to) lock (post) if (watched == c) owner = f;      // you went to another window: from now on that one
       System.Threading.Thread.Sleep(1);
     }
@@ -272,18 +275,18 @@ public static class Hc {
     return covers && !caption ? Text(f) + " " : "";
   }
   public static bool Front(IntPtr h) {
-    if (!IsWindow(h)) return false;
+    Tr.T("Front asked for " + Cls(h)); if (!IsWindow(h)) return false;
     if (IsIconic(h)) ShowWindow(h, 9); else if (!IsWindowVisible(h)) ShowWindow(h, 5);
     if (Foreground() == h) return true;
     INPUT[] i = new INPUT[1];                               // an empty input event: lets Windows hand over the front
     SendInput(1, i, Marshal.SizeOf(typeof(INPUT)));
     SetForegroundWindow(h); System.Threading.Thread.Sleep(60);
     if (Foreground() == h) return true;
-    uint pid; uint them = GetWindowThreadProcessId(GetForegroundWindow(), out pid), me = GetCurrentThreadId();
+    Tr.T("Front: second way"); uint pid; uint them = GetWindowThreadProcessId(GetForegroundWindow(), out pid), me = GetCurrentThreadId();
     AttachThreadInput(me, them, true); BringWindowToTop(h); SetForegroundWindow(h); AttachThreadInput(me, them, false);
     System.Threading.Thread.Sleep(60);
     if (Foreground() == h) return true;
-    keybd_event(0x12, 0, 0, UIntPtr.Zero); SetForegroundWindow(h); keybd_event(0x12, 0, 2, UIntPtr.Zero);
+    Tr.T("Front: with Alt"); keybd_event(0x12, 0, 0, UIntPtr.Zero); SetForegroundWindow(h); keybd_event(0x12, 0, 2, UIntPtr.Zero);
     System.Threading.Thread.Sleep(60);
     return Foreground() == h;
   }
@@ -365,6 +368,7 @@ public static class Sound {
 
 // The small pop-up: a dark bar that never takes the keyboard away from what you are doing, unless you type in it.
 public static class Bar {
+  public static Action<string> Tell; static void T(string s) { Action<string> a = Tell; if (a != null) a(s); }
   static readonly object gate = new object();
   static string you = "", claude = "", state = "listen", hint = ""; static bool guess, want, fromStart;
   static float level, shownLevel, left = -1;
@@ -398,12 +402,12 @@ public static class Bar {
   static bool box; static string text = ""; static int pos, mark, blinkAt, haltAt;      // pos: where the cursor is; mark: the other end of what is selected; haltAt: when the stop button was pressed
   static readonly List<string> outbox = new List<string>();                             // sent with Enter and not taken by the helper yet: each one waits its turn
   static bool Late { get { return box && outbox.Count > 0; } }                          // you sent something else since: what the helper says now is about the message before
-  static void NoBox() { box = false; text = ""; pos = mark = haltAt = 0; outbox.Clear(); }
+  static void NoBox() { T("NoBox"); box = false; text = ""; pos = mark = haltAt = 0; outbox.Clear(); }
   static void Touch() { keyAt = blinkAt = Environment.TickCount | 1; }                  // the cursor always shows right after a key or a click
-  public static string TakeText() { lock (gate) { if (outbox.Count == 0) return ""; string t = outbox[0]; outbox.RemoveAt(0); return t; } }
+  public static string TakeText() { lock (gate) { if (outbox.Count == 0) return ""; string t = outbox[0]; outbox.RemoveAt(0); T("taken " + t.Length); return t; } }
   public static string Written { get { lock (gate) return text; } }
   public static void GiveBack(string t) { lock (gate) { if (box && text.Trim().Length == 0) { text = t; pos = mark = t.Length; } } }      // it could not be sent, so it is not lost
-  static void Send() { lock (gate) { string t = text.Trim(); if (!box || !want || t.Length == 0) return; Touch(); outbox.Add(t); text = ""; pos = mark = haltAt = 0; if (clicked == "halt") clicked = ""; you = t; claude = hint = ""; guess = fromStart = false; scroll = 0; left = -1; state = "think"; } }
+  static void Send() { T("Send: text " + text.Length + ", box " + box + ", want " + want + ", outbox " + outbox.Count); lock (gate) { string t = text.Trim(); if (!box || !want || t.Length == 0) return; Touch(); outbox.Add(t); text = ""; pos = mark = haltAt = 0; if (clicked == "halt") clicked = ""; you = t; claude = hint = ""; guess = fromStart = false; scroll = 0; left = -1; state = "think"; } }
   static void Put(string add) { lock (gate) { int a = Math.Min(pos, mark), b = Math.Max(pos, mark); if (!box || !want || add.Length == 0) return; Touch(); if (text.Length - (b - a) >= 4000) return; text = text.Substring(0, a) + add + text.Substring(b); pos = mark = a + add.Length; } }
   static void Erase(int way, bool word) { lock (gate) { if (!box || !want) return; Touch(); if (mark == pos) mark = word ? Word(pos, way) : Beside(pos, way); int a = Math.Min(pos, mark), b = Math.Max(pos, mark); text = text.Remove(a, b - a); pos = mark = a; } }
   static void Caret(int to, bool select) { lock (gate) { if (!box || !want) return; Touch(); pos = Math.Max(0, Math.Min(text.Length, to)); if (!select) mark = pos; } }
@@ -570,11 +574,15 @@ public static class Bar {
     protected override bool ShowWithoutActivation { get { return true; } }
     protected override void WndProc(ref Message m) {
       if (m.Msg == 0x21) { bool t; lock (gate) t = box && want; m.Result = new IntPtr(t ? 1 : 3); return; }  // unless you are typing in it, a click never makes this the active window
+      if (m.Msg == 0x104 || m.Msg == 0x105 || m.Msg == 0x106 || m.Msg == 0x112 || m.Msg == 0x211 || m.Msg == 0x212 || m.Msg == 0x1F || m.Msg == 6 || m.Msg == 0x1C || m.Msg == 0x86) T("msg " + m.Msg.ToString("X") + " " + m.WParam.ToInt64().ToString("X") + " " + m.LParam.ToInt64().ToString("X"));
       base.WndProc(ref m);
     }
+    [DllImport("user32.dll")] static extern IntPtr GetFocus();
+    protected override void OnActivated(EventArgs e) { T("activated"); base.OnActivated(e); } protected override void OnDeactivate(EventArgs e) { T("deactivated"); base.OnDeactivate(e); } protected override void OnGotFocus(EventArgs e) { T("got focus"); base.OnGotFocus(e); } protected override void OnLostFocus(EventArgs e) { T("lost focus"); base.OnLostFocus(e); }
     protected override bool IsInputKey(Keys k) { return true; }
-    protected override void OnKeyPress(KeyPressEventArgs e) { if (e.KeyChar >= ' ' && e.KeyChar != 127) Put(e.KeyChar.ToString()); e.Handled = true; }
+    protected override void OnKeyPress(KeyPressEventArgs e) { T("char " + (int)e.KeyChar + " " + e.KeyChar); if (e.KeyChar >= ' ' && e.KeyChar != 127) Put(e.KeyChar.ToString()); e.Handled = true; }
     protected override void OnKeyDown(KeyEventArgs e) {
+      T("down " + e.KeyCode + (e.Alt ? " ALT" : "") + (e.Control ? " CTRL" : "") + (GetFocus() == Handle ? "" : " focus elsewhere"));
       bool ctrl = e.Control && !e.Alt; int p, n; string t; lock (gate) { p = pos; n = text.Length; t = text.Substring(Math.Min(pos, mark), Math.Abs(pos - mark)); }
       if (e.KeyCode == Keys.Back) Erase(-1, ctrl);
       else if (e.KeyCode == Keys.Delete) Erase(1, ctrl);
@@ -625,7 +633,8 @@ public static class Bar {
     }
     protected override void OnMouseWheel(MouseEventArgs e) { if (more > 0) lock (gate) { int s = (fromStart ? scroll : more - scroll) + (e.Delta > 0 ? -2 : 2); fromStart = s < more; scroll = fromStart ? Math.Max(0, s) : 0; } }      // scrolled up, it stays at that line while the answer grows; at the end it follows again
     Size last;
-    void Step() {
+    long steps; void Step() {
+      if (GetForegroundWindow() == Handle && GetFocus() != Handle) T("IN FRONT WITHOUT FOCUS " + GetFocus()); if (++steps % 30 == 0) T("step");
       View v = new View(); bool w; float l; bool hand, top; int sx, sy; float grow; lock (gate) { v.You = you; v.Claude = claude; v.State = state; v.Guess = guess; v.Hint = hint; v.Left = left; v.Scroll = scroll; v.FromStart = fromStart; v.Box = box; v.Text = text; v.Pos = pos; v.Mark = mark; v.Held = haltAt != 0 && Environment.TickCount - haltAt < 4000; w = want; l = state == "answer" ? Math.Min(1, Sound.Now * 2.2f) : level; hand = placedByHand; top = fromTop; sx = spotX; sy = spotY; grow = big; }
       // it stays while the mouse is on it, so an answer never disappears under your eyes; the X always closes it at once
       bool over = Visible && alpha > 0 && new Rectangle(at, last).Contains(Cursor.Position); if (!over || w) overSince = 0; else if (overSince == 0) overSince = Environment.TickCount;
@@ -655,6 +664,7 @@ public static class Bar {
   }
 }
 '@
+  [Bar]::Tell = [Delegate]::CreateDelegate([Action[string]], [Tr].GetMethod('T'))
 } catch { $native = $false; $nativeError = $_.Exception.Message }
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
@@ -707,7 +717,7 @@ function Pick($buttons, $patterns, $avoid) {
 }
 function Press($b) {
   $p = $null
-  if ($b.El.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$p)) { $p.Invoke(); return }
+  if ($b.El.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$p)) { [Tr]::T('Invoke ' + $b.Name); $p.Invoke(); [Tr]::T('Invoke done'); return }
   if ($b.El.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$p)) { $p.Toggle(); return }
   throw ('The button "' + $b.Name + '" could not be pressed')
 }
@@ -773,9 +783,9 @@ function Box-Raw($handle) { $p = $null; try { $e = Find-Box $handle; if ($e -and
 function Box-Words($handle) { try { return Words-In (Find-Box $handle) } catch { return '' } }
 function Fill-Box($handle, $text) { # puts the words in without needing the keyboard
   $e = Find-Box $handle; if (-not $e) { return $false }; $p = $null
-  try { if (-not $e.TryGetCurrentPattern($VP, [ref]$p) -or $p.Current.IsReadOnly) { return $false }; $p.SetValue($text); return $true } catch { return $false }
+  try { if (-not $e.TryGetCurrentPattern($VP, [ref]$p) -or $p.Current.IsReadOnly) { return $false }; [Tr]::T('SetValue'); $p.SetValue($text); [Tr]::T('SetValue done'); return $true } catch { return $false }
 }
-function Focus-Box($handle) { $e = Find-Box $handle; if ($e) { try { $e.SetFocus() } catch { } } }
+function Focus-Box($handle) { [Tr]::T('Focus-Box'); $e = Find-Box $handle; if ($e) { try { $e.SetFocus() } catch { } } }
 function Squash($t) { ([string]$t) -replace '\s+', '' }
 
 # ---- the stage: Claude's window while the pop-up works. Out of sight meanwhile, and put back the way it was after ----
@@ -1321,7 +1331,7 @@ function Guard-On { $s = $script:stage; if ($s) { [Hc]::Guard($s.h, $(if ($s.inB
 function Guard-Off { Start-Sleep -Milliseconds 120; [Hc]::Guard([IntPtr]::Zero, [IntPtr]::Zero, $false, [IntPtr]::Zero); Note-Place; Hold-Back }      # the last press can still bring it up a moment later
 # Claude is still busy with an answer: presses its Stop button until nothing is being written any more. Right after a message went off its button is not there yet ($wait: how long to look out for it, in ms).
 function Cut-Off($h, $wait) {
-  $c = [Diagnostics.Stopwatch]::StartNew(); $at = -9999; $did = 0; $seen = $false
+  [Tr]::T('Cut-Off begins'); $c = [Diagnostics.Stopwatch]::StartNew(); $at = -9999; $did = 0; $seen = $false
   while ($c.ElapsedMilliseconds -lt 9000) {
     $x = $null; $live = $true; try { $x = Pick @(Buttons $h) @('^stop( response| generating| answering| claude)?$') $null; $live = $x -or (Read-Chat $h).streaming } catch { }
     if ($live) { $seen = $true } elseif ($seen -or $c.ElapsedMilliseconds -ge $wait) { if ($did) { Say 'note' ('answer cut off after ' + $c.ElapsedMilliseconds + ' ms, Stop pressed ' + $did + ' times') }; return $true }
@@ -1343,12 +1353,12 @@ function Begin-Typing($mode, $view, $skipFull) {
   [Bar]::Home = $before; Say 'typing' ''
 }
 function Send-Typed($text) {
-  $t = $script:talk; $order = $(if ($text.Length -le 60) { Order-In $text } else { '' })
+  [Tr]::T('Send-Typed begins'); $t = $script:talk; $order = $(if ($text.Length -le 60) { Order-In $text } else { '' })
   if ($order -eq 'new') { $t.mode = 'new'; $t.sent = 0; $t.busy = $false; $t.at = Now; [Bar]::You('', $false); [Bar]::Hint('New chat'); [Bar]::State('type'); return }
   if ($order -eq 'back') { Settle-Owed; $script:owe = $null; if ($t.sent -and -not $t.kept) { $t.kept = Keep-Chat $t.h 1500; $script:owe = $null }; $to = $(if ($t.mode -eq 'new' -and -not $t.sent) { $script:lastChat } else { Chat-Before $script:lastChat }); if ($to) { Use-Chat $to; $t.kept = $true; $t.mode = 'current'; $t.busy = $false; $t.at = Now; [Bar]::You('', $false); [Bar]::Claude('You are back in your last chat.'); [Bar]::State('done'); return } }
   if ($order -eq 'end' -or ($order -eq 'bye' -and $text -match 'bye|that.?s all')) { End-Talk 'you ended the conversation'; return }
   if (Asks-Left $text (-not $t.sent)) { $t.busy = $false; $t.at = Now; [Bar]::Hint('Type here to keep going'); [Bar]::Claude($script:leftText); [Bar]::State('done'); Say 'left' 'type'; return }
-  $t.said = $text; $why = 'no window'; $opened = -not (Claude-Main); if ($opened) { Guard-On }; $h = Find-Claude $t.mode; $script:lost = $false
+  $t.said = $text; $why = 'no window'; $opened = -not (Claude-Main); if ($opened) { Guard-On }; $h = Find-Claude $t.mode; $script:lost = $false; [Tr]::T('found Claude')
   if (Quit) { Let-Go $h; End-Talk 'closed'; return }
   if ($h) {
     $t.h = $h; [Hc]::WakeAccessibility($h); $b = @(); try { $b = @(Buttons $h $isPressable) } catch { }
@@ -1357,7 +1367,7 @@ function Send-Typed($text) {
     $mineInFront = $t.before -eq $h -or $t.before -eq [IntPtr]::Zero -or -not [Hc]::Shown($t.before)
     Stage-On $h $t.before $opened; if ($t.before -eq $h) { $stage.front = $true }
     $stage.before = $(if ($mineInFront) { [Bar]::Handle } else { $t.before }); $f = [Hc]::Foreground(); $stage.inBar = Ours $f $h      # you go on typing in the pop-up, or you have gone to another window: either way the keyboard stays there
-    if (-not $stage.inBar) { Note-Place } elseif ($f -ne [Bar]::Handle) { [void][Hc]::Front([Bar]::Handle) }; $stage.held = [Hc]::Foreground() -eq $h; Guard-On
+    if (-not $stage.inBar) { Note-Place } elseif ($f -ne [Bar]::Handle) { [void][Hc]::Front([Bar]::Handle) }; $stage.held = [Hc]::Foreground() -eq $h; Guard-On; [Tr]::T('stage is on')
     $why = 'no chat to send to'; $ready = $false
     if ($t.sent -and -not $t.kept) { $t.kept = Keep-Chat $h 3000 }                       # the next message belongs in this same chat
     if ($t.sent -and (-not $t.kept -or (Page-Url $h) -eq $script:lastChat)) { $ready = -not (Quit) }      # it is the page Claude shows. Not a chat yet? Then it is all the more the right one
@@ -1367,7 +1377,7 @@ function Send-Typed($text) {
     if ($ready -and ($t.mode -ne 'new' -or $t.sent)) { # in the middle of an answer, or before its first word? Stop that one first, so this one can go
       [void](Cut-Off $h $(if ($t.busy -and -not $t.reply) { 1500 } else { 0 })); if (Quit) { End-Talk 'closed'; return }
     }
-    if ($ready) {
+    [Tr]::T('ready ' + $ready); if ($ready) {
       $t.lim0 = [bool](Limit-Seen $h); $page = Page-Url $h; $old = Read-Chat $h; $t.oldKey = $old.saidKey; $t.oldReply = $old.reply; $want = Squash $text; $had = Box-Words $h
       foreach ($way in 'quiet', 'typing') {
         if ($way -eq 'quiet') { if (-not (Fill-Box $h $text)) { continue } }
@@ -1496,6 +1506,7 @@ function Signed-In-Ago {
 
 # ---- orders from the app ----
 function Obey($line) {
+  if ($line -like 'trace*') { [Tr]::Dump((Join-Path ([IO.Path]::GetTempPath()) 'hc-trace.txt')); return }
   $a = $line.Trim().Split(' '); $script:starting = $false
   switch ($a[0]) {
     'wake' { # wake <new|current> <skipfull|no> <bar|quiet|full> <type|talk> <pad>
