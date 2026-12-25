@@ -164,12 +164,6 @@ const reply = async () => { // an answer in the bar, and the cursor in it for th
   await choose('bar', true, true, { hang: 6 }); await scene({ claude: 'min' }); const a = await typeStart(), text = words('one short question'); await typeSend(text); await answered(text); const s = await now(); if (!open(s.bar)) throw new Error('the bar was gone right after the answer');
   if (s.front !== 'bar') await tool(`click ${s.bar.x + 200} ${s.bar.y + 30}`); await mouseAway(); if (!await until('', async () => (await now()).front === 'bar', 2500)) throw new Error('a click on the bar did not give it the keyboard'); return { ...a, chat: await landed(text) };
 };
-check('g3 half a reply stays for 60 s', 4, async () => {
-  await reply(); const half = words('half a reply'); await tool('keys ' + half); const t = Date.now(); await wait(300); await shot('g3 half a reply'); while (Date.now() < t + 60000) { await wait(250); const s = await now(); if (!open(s.bar)) break; }
-  await shot('g3 half a reply, later'); const L = samples(t, Date.now()), gone = L.find(s => !open(s.bar)); if (gone) { await clickNormal(); return { ok: false, saw: `the bar closed by itself ${secs(gone.t - t)} after the last key, with "${half}" still in it` }; }
-  const lost = spells(L, s => s.front !== 'bar', t), n = await fake('landed.length'); await tool('keys  and the rest'); await tool('key enter'); await until('', async () => await fake('landed.length') > n, 8000); const got = (await fake('landed.at(-1)')).text; await wait(2500); await barX().catch(() => {});
-  return { ok: got === half + ' and the rest', saw: `the bar stayed for 60 s; sent after that: "${got}"${lost.length ? '; the keyboard was away from it ' + tellSpells(lost) : ''}` };
-});
 check('g3 words cleared, it closes by itself', 4, async () => {
   await reply(); const some = 'never mind this'; await tool('keys ' + some); await wait(1500); if (!open((await now()).bar)) throw new Error('the bar closed while there were words in it'); await tool('key back ' + some.length); const t = Date.now(); await shot('g3 words cleared');
   const s = await until('', async () => { const s = await now(); return !open(s.bar) && s; }, 110000, 200); await clickNormal(); return { ok: !!s, saw: s ? `it closed ${secs(s.t - t)} after the words were cleared` : 'it was still open 110 s after the words were cleared' };
@@ -229,6 +223,52 @@ for (const sit of ['fully covered', 'minimized']) check(`t3 the helper killed in
   const quiet = await until('', async () => !(await fake('st.voice')), 12000, 200), L = samples(kill, Date.now()), end = L.at(-1), front = spells(L, s => s.front === 'claude', kill), lit = spells(L, s => shown(s.claude) && s.claude.top, kill), over = spells(L, s => shown(s.claude) && s.order.includes('normal') && s.order.indexOf('claude') < s.order.indexOf('normal') && !covered(s, 'claude'), kill); await until('', async () => /^Listening$/.test(await state()), 15000, 200); await tool('aside second').catch(() => {});
   const bad = []; if (!back) bad.push('Claude did NOT come back within 30 s, it is ' + kind(end.claude)); else if (back.t - kill > 8000) bad.push('it took ' + secs(back.t - kill)); if (lit.length) bad.push('it could be SEEN while topmost ' + tellSpells(lit)); if (over.length) bad.push('it could be SEEN over the normal window ' + tellSpells(over)); if (end.front !== 'normal') bad.push('the front at the end is ' + end.front); if (!quiet) bad.push('voice mode was still on');
   return { ok: !bad.length, zero: kill, from: kill - 300, saw: `${who}, Claude was ${kind(mid.claude)}; ${back ? 'solid again after ' + secs(back.t - kill) : ''}, now ${kind(end.claude)}, order ${pile(end)} (before: ${pile(s0)}, ${kind(s0.claude)}), front ${end.front}${front.length ? ', Claude had the front ' + tellSpells(front) : ''}${quiet ? ', voice mode off' : ''}${bad.length ? '; ' + bad.join('; ') : ''}` };
+});
+
+// C1: talks in a row in the background. Every single wake has to be heard, and the go-ahead chime has to sound when Claude can hear
+const recentTop = async () => (await js("JSON.parse(localStorage['hey-claude-recent'] || '[]')[0]")) || {};
+for (const claude of ['min', 'tray']) check(`c1 three background talks, 9 s apart, Claude ${claude === 'min' ? 'minimized' : 'in the tray'}`, 6, async () => {
+  await choose('quiet', false, false, { hang: 6, chime: true }); await scene({ claude }); const t0 = Date.now(), did = [], bad = []; let end = 0, chat = null;
+  for (let i = 1; i <= 3; i++) {
+    if (i > 1) await wait(Math.max(0, end + 9000 - Date.now())); const text = words('tell me one thing'); let a; try { a = await talkStart(); } catch (e) { bad.push(`wake ${i}: ${e.message}`); break; }
+    await wait(200); try { await speak(text); } catch (e) { bad.push(`talk ${i}: ${e.message}`); } await wait(2300); if (i === 2) { const e = await heard(/^ended/, a.t, 20000); if (!e) { bad.push('talk 2 did not hang up when it was quiet'); break; } end = e.t; } else end = await talkEnd(a.t);
+    const L = await events(a.t), ok = L.find(e => /^ok\b/.test(e.x)), low = L.find(e => /^low chime/.test(e.x)), go = L.find(e => /^go-ahead chime/.test(e.x) && e.t > ok.t - 100), where = await landed(text), read = (await recentTop()).q === text; chat ??= where;
+    did.push(`${i}: ok after ${secs(ok.t - a.t)}, ${low ? low.x : 'NO low chime'}, ${go ? go.x + ' ' + secs(go.t - ok.t) + ' after ok' : 'NO go-ahead chime'}`); if (!low || !/ played$/.test(low.x)) bad.push(`wake ${i}: ${low ? low.x : 'no line about the low chime'}`); if (!go || !/ played$/.test(go.x) || go.t - ok.t > 1500) bad.push(`talk ${i}: ${go ? go.x + ', ' + secs(go.t - ok.t) + ' after ok' : 'no line about the go-ahead chime'}`);
+    if (!where) bad.push(`talk ${i} was not heard`); else if (where !== chat) bad.push(`talk ${i} went to ${short(where)}, not to ${short(chat)}`); if (!read) bad.push(`the answer of talk ${i} was not read`);
+  }
+  await clickNormal(); const kept = (await events()).filter(e => /^note: chimes kept/.test(e.x)).map(e => e.x.slice(6)); return { ok: !bad.length && did.length === 3, zero: t0, from: t0, note: did.join('\n        ') + '\n        ' + (kept.length ? kept.join(' / ') : 'no line "chimes kept at full volume"'), saw: bad.length ? bad.join('; ') : `all three were heard and answered in chat ${short(chat)}, every chime played` };
+});
+
+// C2: Ctrl+A in the bar
+const sendWhat = async text => { const n = await fake('landed.length'); await tool('keys ' + text); await wait(80); await tool('key enter'); if (!await until('', async () => await fake('landed.length') > n, 8000)) throw new Error('nothing was sent'); const got = (await fake('landed.at(-1)')).text; await answered(got); await barX().catch(() => {}); await clickNormal(); return got; };
+check('c2 Ctrl+A, Delete: the box is empty', 6, async () => {
+  await choose('bar', true, true); await scene({ claude: 'min' }); const a = await typeStart(), n = await fake('landed.length'); await tool('keys some words to remove'); await tool('key ctrl+a'); await wait(150); await tool('key delete'); await wait(150); await tool('key enter'); await wait(1500); const sent = await fake('landed.length') - n; if (sent) { await barX().catch(() => {}); return { ok: false, zero: a.t, saw: `after Ctrl+A and Delete the box was not empty: "${(await fake('landed.at(-1)')).text}" was sent` }; }
+  const text = words('only this'), got = await sendWhat(text); return { ok: got === text, zero: a.t, saw: `Enter sent nothing, so it was empty; typed after that and sent: "${got}"` };
+});
+check('c2 Ctrl+A, then other words: only the new ones are sent', 6, async () => {
+  await choose('bar', true, true); await scene({ claude: 'min' }); const a = await typeStart(); await tool('keys the old words'); await tool('key ctrl+a'); await wait(150); const text = words('the new words'), got = await sendWhat(text); return { ok: got === text, zero: a.t, saw: `sent: "${got}"` };
+});
+for (const theme of ['dark', 'light']) check(`c2 the selected words can be read, ${theme}`, 6, async () => {
+  const dress = t => js(`(r => { r.checked = true; r.dispatchEvent(new Event('change')); return 1; })(document.querySelector('input[name=theme][value=${t}]'))`); await dress(theme); try {
+    await choose('bar', true, true); await scene({ claude: 'min' }); const a = await typeStart(), line = 'these words are selected now'; await tool('keys ' + line); await mouseAway(); await wait(300); const b = (await now()).bar, part = `${b.x + 64} ${b.y + 19} 150 22`, plain = (await tool('colours ' + part)).split(' '); await tool('key ctrl+a'); await wait(300); const marked = (await tool('colours ' + part)).split(' '), beside = (await tool(`colours ${b.x + 420} ${b.y + 19} 60 22`)).split(' ');
+    const file = path.join(SHOTS, `c2_selected_${theme}.png`); await tool(`shot ${file} ${b.x} ${b.y} ${b.w} ${b.h}`); const read = execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.resolve('lab/read.ps1'), file], { encoding: 'utf8' }).trim().replace(/\r?\n/g, ' / '); await barX().catch(() => {}); await clickNormal();
+    const seen = marked[0] !== plain[0] && marked[0] !== beside[0]; return { ok: seen && +marked[3] >= 4.5, zero: a.t, note: 'read from the picture: ' + read, saw: `marking ${marked[0]} with words in ${marked[2]}, contrast ${marked[3]} to 1 (4.5 is enough)${seen ? '' : '; but the marking CANNOT be seen'}; before: ${plain[0]} with ${plain[2]}, ${plain[3]} to 1; beside it: ${beside[0]}` };
+  } finally { await dress('dark'); }
+});
+
+// C3: the typing bar closes 30 s after the last key press, and not while an answer is on the way or keys keep coming
+const closes = async (from, most = 45000) => { const s = await until('', async () => { const s = await now(); return !open(s.bar) && s; }, from + most - Date.now(), 100); if (!s) { await barX().catch(() => {}); return null; } await wait(900); return samples(from, s.t + 20).find(x => !open(x.bar)).t - from; };
+const judgeClose = async (ms, what, a) => { const end = await now(), why = (await events(a.t)).filter(e => /^ended/.test(e.x)).map(e => e.x).join(' / '); await clickNormal(); return { ok: ms !== null && ms >= 28000 && ms <= 34000 && end.front === 'normal', zero: a.t, saw: `${ms === null ? 'it was STILL OPEN 45 s after' : 'it closed ' + secs(ms) + ' after'} ${what}${why ? ' (' + why + ')' : ''}; the front is then ${end.front}` }; };
+check('c3 empty from the start, it closes after 30 s', 7, async () => { await choose('bar', true, true); await scene({ claude: 'min' }); const a = await typeStart(); await mouseAway(); return judgeClose(await closes(a.ok), 'it opened, with no key pressed', a); });
+check('c3 half a sentence before the first message, it closes 30 s after the last key', 7, async () => { await choose('bar', true, true); await scene({ claude: 'min' }); const a = await typeStart(); await tool('keys half a sentence'); const t = Date.now(); await mouseAway(); return judgeClose(await closes(t), 'the last key', a); });
+check('c3 half a reply after an answer, it closes 30 s after the last key', 7, async () => { const a = await reply(); await tool('keys half a reply'); const t = Date.now(); return judgeClose(await closes(t), 'the last key', a); });
+check('c3 an answer that takes 45 s, it stays open', 8, async () => {
+  await choose('bar', true, true); await scene({ claude: 'min' }); await fake("opt.think = 45000; 1"); try { const a = await typeStart(), text = words('a hard question'), sent = await typeSend(text); await mouseAway(); const done = await until('', () => fake(`(landed.filter(x => x.text === ${JSON.stringify(text)}).at(-1) || {}).done`), 70000, 300); if (!done) throw new Cannot('the stand-in did not answer'); await wait(2500);
+    const L = samples(sent, Date.now()), gone = L.find(s => !open(s.bar)), r = await recentTop(); await barX().catch(() => {}); await clickNormal(); return { ok: !gone && r.q === text && !!r.a, zero: a.t, saw: gone ? `the bar closed ${secs(gone.t - sent)} after sending, before the answer` : `the bar stayed ${secs(L.at(-1).t - sent)}, the answer came after ${secs(done - sent)} and was ${r.q === text && r.a ? 'read' : 'NOT read'}` }; } finally { await fake("opt.think = 0; 1").catch(() => {}); }
+});
+check('c3 a key every 10 s, it stays open, then closes 30 s after the last one', 8, async () => {
+  await choose('bar', true, true); await scene({ claude: 'min' }); const a = await typeStart(); await mouseAway(); let t; for (const c of 'slowly') { await tool('keys ' + c); t = Date.now(); if (c !== 'y') await wait(10000); if (!open((await now()).bar)) return { ok: false, zero: a.t, saw: `the bar closed while a key came every 10 s, ${secs(Date.now() - a.ok)} after it opened` }; }
+  const r = await judgeClose(await closes(t), 'the last key', a); r.saw = `it stayed ${secs(t - a.ok)} with a key every 10 s; then ` + r.saw; return r;
 });
 
 // LOOK: what can be said about the pictures without a person: cut or overlapping words, the fonts really used, sharpness, the icon. Only by name

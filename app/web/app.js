@@ -99,10 +99,10 @@ let mode = { show: 'bar', type: false };   // what the current "Hey Claude" is d
 let desk, live = false, starting = false, busyAt = 0, talking = ''; // talking: 'voice' or 'typed' while the pop-up or background conversation runs
 
 // ---- chime ----
-// Two sounds that cannot be mixed up: one soft low note when it heard you, and the bright rising one when you can talk.
-const LOW = [[392, 0]], READY = [[659.3, 0], [987.8, .1]];
+// Two sounds that cannot be mixed up: one soft low note when it heard you, and the bright rising one when you can talk. In the background, where nothing shows, a falling one says that it did not work.
+const LOW = [[392, 0]], READY = [[659.3, 0], [987.8, .1]], SORRY = [[392, 0], [293.7, .18]];
 const chime = async (notes = READY) => {
-  if (!set.chime) return; const name = notes === LOW ? 'low chime' : 'go-ahead chime', loud = notes === LOW ? .08 : .3; let b;
+  if (!set.chime) return; const name = notes === LOW ? 'low chime' : notes === SORRY ? 'sorry chime' : 'go-ahead chime', loud = notes === LOW ? .08 : notes === SORRY ? .15 : .3; let b;
   try { // a new player each time: an old one can go silent when another program opens the microphone
     b = new AudioContext({ latencyHint: 'interactive' }); await Promise.race([b.resume(), wait(500)]); const t = b.currentTime + .04;
     for (const [f, d] of notes) { const o = b.createOscillator(), g = b.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(loud, t + d + .012); g.gain.exponentialRampToValueAtTime(.0008, t + d + .42); o.connect(g).connect(b.destination); o.start(t + d); o.stop(t + d + .44); }
@@ -160,14 +160,14 @@ const answer = (tag, text, ready) => {
   if (tag === 'taskbar') { error('HC-17', 'Could not take the app off the taskbar: ' + text); return; }
   if (tag === 'pace') { set.pad = Math.max(200, Math.min(2000, set.pad + (text === 'slower' ? 400 : -100))); keep(); return; }   // learns the shortest wait that loses nothing
   if (tag === 'missed') { error('HC-12', 'Claude did not pick up what was said'); chime(); write(true); return; }
-  if (tag === 'ok' && waits) chime();
+  if ((tag === 'ok' || tag === 'already') && waits) chime();   // already in a voice chat: then Claude hears you too
   busyAt = 0;
   if (tag === 'skip') { $('last').textContent = 'Heard you, but stayed quiet because ' + (text || 'an app') + ' was full screen.'; settle(); return; }
   if (tag === 'ok' && set.out) { set.out = 0; keep(); }   // it works again
   if (tag === 'ok' && !mode.type) { talking = 'voice'; write(true); }
   if (tag === 'already') $('last').textContent = 'You were already in a voice chat with Claude, so I left it alone.';
   if (tag === 'ok' || tag === 'already' || tag === 'opened') { trouble(''); settle(); return; }
-  settle();
+  settle(); if (mode.show === 'quiet' && /^(pressed|nobutton|nosend|nowindow|error)$/.test(tag)) chime(SORRY);
   if (tag === 'pressed') trouble('HC-07|Claude opened and I pressed its voice button, but could not tell whether voice mode started. If it did not, press the sound wave in the message box once, then try again.');
   if (tag === 'nobutton') trouble('HC-06|Claude opened, but I could not find its voice button. Press the sound wave in the message box yourself for now, and send the report to whoever gave you this app.');
   if (tag === 'nosend') trouble(/words in box: True/.test(text) ? 'HC-09|Your words are in Claude\'s message box, but I could not send them. Open Claude and press Enter.' : 'HC-09|I could not get your words into Claude, so they were not sent.');
