@@ -104,7 +104,11 @@ public static class Hc {
     SPOT p; if (GetCursorPos(out p)) { IntPtr h = GetAncestor(WindowFromPoint(p), 2); if (Switcher(h)) return true; }
     return switchedAt != 0 && unchecked(Environment.TickCount - switchedAt) < 1500;
   }
-  public static IntPtr Foreground() { return GetForegroundWindow(); }
+  // The window in front. Sometimes it is not Claude's window itself that Windows names, but the part inside it that holds the page.
+  public static IntPtr Foreground() {
+    IntPtr f = GetForegroundWindow(); if (f == IntPtr.Zero || Cls(f) != "Chrome_RenderWidgetHostHWND") return f;
+    IntPtr top = GetAncestor(f, 2); return top != IntPtr.Zero ? top : f;
+  }
   public static bool Iconic(IntPtr h) { return IsIconic(h); }
   public static bool Alive(IntPtr h) { return IsWindow(h); }
   public static void HoldFront(bool on) { LockSetForegroundWindow(on ? 1u : 2u); }
@@ -113,15 +117,21 @@ public static class Hc {
   // Its old style is kept on the window itself, so it can always be put right, even by the next run.
   const string Mark = "HeyClaudeOldStyle";
   public static bool Veiled(IntPtr h) { return GetProp(h, Mark) != IntPtr.Zero; }
+  public static int Was(IntPtr h) { return (int)((GetProp(h, Mark).ToInt64() >> 24) & 3); }   // how it was before: 1 minimized, 2 closed to the clock
   public static bool Veil(IntPtr h) {
-    if (Veiled(h)) return true;
+    if (Veiled(h)) { SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x13); return true; }
     int old = GetWindowLong(h, -20);
-    if (!SetProp(h, Mark, new IntPtr((old & 0x20) | 0x40000000))) return false;   // never hide what could not be put back
+    if (!SetProp(h, Mark, new IntPtr((old & 0x20) | 0x40000000 | (IsIconic(h) ? 0x01000000 : IsWindowVisible(h) ? 0 : 0x02000000)))) return false;   // never hide what could not be put back
     SetWindowLong(h, -20, old | 0x80000 | 0x20);
-    if (SetLayeredWindowAttributes(h, 0, 0, 2)) return true;
-    Unveil(h); return false;
+    if (SetLayeredWindowAttributes(h, 0, 0, 2)) { SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x13); return true; }   // over everything, where nobody sees it: Claude's page stands still while other windows cover it
+    Unveil(h, IntPtr.Zero); return false;
   }
-  public static void Unveil(IntPtr h) { // solid again; the layer itself stays, as taking it off can leave a black window
+  // Solid again, after going back to its place: under the window it was under before, or else under all of them. The layer itself stays, as taking it off can leave a black window.
+  public static void Unveil(IntPtr h, IntPtr under) {
+    if (!Veiled(h)) return; SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x13);
+    SetWindowPos(h, under != IntPtr.Zero && under != h && Shown(under) && (GetWindowLong(under, -20) & 8) == 0 ? under : new IntPtr(1), 0, 0, 0, 0, 0x13); Solid(h);
+  }
+  static void Solid(IntPtr h) {
     IntPtr p = GetProp(h, Mark); if (p == IntPtr.Zero) return;
     SetLayeredWindowAttributes(h, 0, 255, 2);
     if ((p.ToInt64() & 0x20) == 0) SetWindowLong(h, -20, GetWindowLong(h, -20) & ~0x20);
@@ -131,10 +141,17 @@ public static class Hc {
   // Waking a minimized window without showing it or taking the keyboard, and putting it back the way it was.
   static IntPtr big;   // a window that was full size before it was minimized
   static PLACE Place(IntPtr h) { PLACE p = new PLACE(); p.Size = Marshal.SizeOf(typeof(PLACE)); GetWindowPlacement(h, ref p); return p; }
+  // A see-through window lies over everything. Claude's page stands still while it is covered, and does not notice by itself that it no longer is: so it is told to look again.
+  [DllImport("user32.dll")] static extern void NotifyWinEvent(uint what, IntPtr h, int part, int child);
+  static int toldAt;
+  public static void Afloat(IntPtr h) {
+    if (!Veiled(h) || IsIconic(h)) return; bool sunk = (GetWindowLong(h, -20) & 8) == 0; if (sunk) SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x13);
+    int ago = unchecked(Environment.TickCount - toldAt); if (sunk || ago < 0 || ago > 900) { toldAt = Environment.TickCount; NotifyWinEvent(0x17, h, 0, 0); }
+  }
   public static void Unseen(IntPtr h) {
     if (!IsIconic(h)) return;
     big = (Place(h).Flags & 2) != 0 ? h : IntPtr.Zero;
-    ShowWindow(h, 4); SetWindowPos(h, new IntPtr(1), 0, 0, 0, 0, 0x13);
+    ShowWindow(h, 4); SetWindowPos(h, new IntPtr(Veiled(h) ? -1 : 1), 0, 0, 0, 0, 0x13);
   }
   public static void PutAway(IntPtr h) { ShowWindow(h, 0); }   // Claude was closed to the clock: back to that
   public static bool Over(IntPtr h) { SPOT p; return GetCursorPos(out p) && GetAncestor(WindowFromPoint(p), 2) == h; }
@@ -143,7 +160,7 @@ public static class Hc {
     if (big == h) { PLACE p = Place(h); p.Flags |= 2; p.Show = 2; IntPtr f = GetForegroundWindow(); SetWindowPlacement(h, ref p); if (f != h && GetForegroundWindow() == h) SetForegroundWindow(f); big = IntPtr.Zero; }
   }
   public static void Reveal(IntPtr h) {
-    Unveil(h); if (big == h) { ShowWindow(h, 3); big = IntPtr.Zero; } Front(h);
+    if (Veiled(h)) { SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x13); Solid(h); } if (big == h) { ShowWindow(h, 3); big = IntPtr.Zero; } Front(h);
   }
 
   [ComImport, Guid("56FDF342-FD6D-11d0-958A-006097C9A090"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ITaskbarList { void HrInit(); void AddTab(IntPtr h); void DeleteTab(IntPtr h); void ActivateTab(IntPtr h); void SetActiveAlt(IntPtr h); }
@@ -178,8 +195,8 @@ public static class Hc {
   }
   // If Claude jumped in front, give the front back.
   public static void KeepBack(IntPtr claude, IntPtr before, bool lower, IntPtr above) {
-    if (before == claude || GetForegroundWindow() != claude) return;
-    if (lower) SetWindowPos(claude, new IntPtr(1), 0, 0, 0, 0, 0x13); Back(before, claude);
+    if (before == claude || Foreground() != claude) return;
+    bool veiled = Veiled(claude); if (lower && !veiled) SetWindowPos(claude, new IntPtr(1), 0, 0, 0, 0, 0x13); Back(before, claude); if (veiled) { Afloat(claude); return; }
     if (!lower && above != IntPtr.Zero && Shown(above)) SetWindowPos(claude, above, 0, 0, 0, 0, 0x13);
   }
   // The nearest window that lies over this one, so that it can go back to its place among them.
@@ -231,18 +248,18 @@ public static class Hc {
   public static bool Front(IntPtr h) {
     if (!IsWindow(h)) return false;
     if (IsIconic(h)) ShowWindow(h, 9); else if (!IsWindowVisible(h)) ShowWindow(h, 5);
-    if (GetForegroundWindow() == h) return true;
+    if (Foreground() == h) return true;
     INPUT[] i = new INPUT[1];                               // an empty input event: lets Windows hand over the front
     SendInput(1, i, Marshal.SizeOf(typeof(INPUT)));
     SetForegroundWindow(h); System.Threading.Thread.Sleep(60);
-    if (GetForegroundWindow() == h) return true;
+    if (Foreground() == h) return true;
     uint pid; uint them = GetWindowThreadProcessId(GetForegroundWindow(), out pid), me = GetCurrentThreadId();
     AttachThreadInput(me, them, true); BringWindowToTop(h); SetForegroundWindow(h); AttachThreadInput(me, them, false);
     System.Threading.Thread.Sleep(60);
-    if (GetForegroundWindow() == h) return true;
+    if (Foreground() == h) return true;
     keybd_event(0x12, 0, 0, UIntPtr.Zero); SetForegroundWindow(h); keybd_event(0x12, 0, 2, UIntPtr.Zero);
     System.Threading.Thread.Sleep(60);
-    return GetForegroundWindow() == h;
+    return Foreground() == h;
   }
 }
 '@
@@ -401,26 +418,26 @@ public static class Bar {
       Bitmap bmp = new Bitmap((int)Math.Ceiling(w), (int)Math.Ceiling(h), PixelFormat.Format32bppPArgb);
       using (Graphics g = Graphics.FromImage(bmp)) {
         g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAlias; g.Clear(Color.Transparent);
-        using (GraphicsPath p = Round(new RectangleF(.5f * k, .5f * k, w - 1 * k, h - 1 * k), 28 * k)) using (SolidBrush back = new SolidBrush(Color.FromArgb((int)(255 * see), Tone(0x1E1224, 0xFDFAFE)))) using (Pen edge = new Pen(Tone(0x543E5E, 0xCDBBD5), k)) { g.FillPath(back, p); g.DrawPath(edge, p); }
+        using (GraphicsPath p = Round(new RectangleF(.5f * k, .5f * k, w - 1 * k, h - 1 * k), 28 * k)) using (SolidBrush back = new SolidBrush(Color.FromArgb((int)(255 * see), Tone(0x2C1C42, 0xFDFAFE)))) using (Pen edge = new Pen(Tone(0x6D5489, 0xCDBBD5), k)) { g.FillPath(back, p); g.DrawPath(edge, p); }
         // three sound bars: they follow your voice while it listens and Claude's voice while it answers, and ripple while Claude thinks
-        Color rose = Tone(0xFF8FA3, 0xC93A5E); bool still = Typing(state) || state == "note" || state == "over" || state == "place";
+        Color rose = Tone(0xCDA3F5, 0x7A3FA8); bool still = Typing(state) || state == "note" || state == "over" || state == "place";
         for (int i = 0; i < 3; i++) {
           double beat = .5 + .5 * Math.Sin(v.Time * (state == "listen" ? 2.2 : 5.5) - i * .9); float loud = v.Level * (i == 1 ? 1.7f : 1f);
           float full = i == 1 ? 12 * k : 26 * k, e = still ? .5f : state == "listen" ? .45f + .1f * (float)beat + .5f * loud : state == "answer" && v.Level > .02f ? .35f + .15f * (float)beat + .6f * loud : .35f + .6f * (float)beat, bh = Math.Max(6 * k, full * Math.Min(1.5f, e));
           using (GraphicsPath p = Round(new RectangleF(22 * k + i * 8 * k, 30 * k - bh / 2, 5 * k, bh), 5 * k)) using (SolidBrush s = new SolidBrush(rose)) g.FillPath(s, p);
         }
         if (state == "type" && v.Time % 1.06 < .56) { string last = v.You.Length > 0 && a.Count > 0 ? a[a.Count - 1] : ""; float cx = leftPad + (last.Length > 0 ? m.MeasureString(last, f, 100000, sf).Width + 2 * k : -3 * k), cy0 = 30 * k + (a.Count - 1) * lh; using (Pen p = new Pen(rose, 1.8f * k)) g.DrawLine(p, cx, cy0 - 11 * k, cx, cy0 + 10 * k); }
-        float y = 30 * k - 11.5f * k; Color ink = state == "ask" || state == "note" ? Tone(0xFFFFFF, 0x2A1833) : v.You.Length == 0 ? Tone(0xC4B2CD, 0x6B5676) : v.Guess ? Tone(0xB2A0BC, 0x75607F) : Tone(0xFFFFFF, 0x2A1833);
+        float y = 30 * k - 11.5f * k; Color ink = state == "ask" || state == "note" ? Tone(0xFFFFFF, 0x2A1833) : v.You.Length == 0 ? Tone(0xD2C2E2, 0x6B5676) : v.Guess ? Tone(0xC6B5D8, 0x75607F) : Tone(0xFFFFFF, 0x2A1833);
         using (SolidBrush s = new SolidBrush(ink)) foreach (string l in a) { g.DrawString(l, f, s, leftPad, y, sf); y += lh; }
         if (b.Count > 0) {
-          y += 5 * k; using (Pen p = new Pen(Tone(0x46324F, 0xE0D2E6), k)) g.DrawLine(p, leftPad, y, w - pad, y); y += 9 * k;
+          y += 5 * k; using (Pen p = new Pen(Tone(0x573F72, 0xE0D2E6), k)) g.DrawLine(p, leftPad, y, w - pad, y); y += 9 * k;
           using (SolidBrush s = new SolidBrush(Tone(0xEBE0F0, 0x3B2646))) foreach (string l in b) { g.DrawString(l, f, s, leftPad, y, sf); y += lh; }
         }
-        if (low.Length > 0) using (SolidBrush s = new SolidBrush(Tone(0xB2A0BC, 0x75607F))) g.DrawString(low, low == "Thinking" ? f : small, s, leftPad, y + (low == "Thinking" ? 0 : 2 * k), sf);
+        if (low.Length > 0) using (SolidBrush s = new SolidBrush(Tone(0xC6B5D8, 0x75607F))) g.DrawString(low, low == "Thinking" ? f : small, s, leftPad, y + (low == "Thinking" ? 0 : 2 * k), sf);
         // a thin line that runs out just before it closes
         if (v.Left >= 0 && v.Left < 1) using (Pen p = new Pen(Color.FromArgb(170, rose), 2 * k)) { p.StartCap = p.EndCap = LineCap.Round; float len = (w - leftPad - pad) * v.Left; if (len > 1) g.DrawLine(p, leftPad, h - 6 * k, leftPad + len, h - 6 * k); }
         // open the full window, and stop
-        float cy = 30 * k, r = 5.5f * k; using (Pen p = new Pen(Tone(0xCDBCD6, 0x5A4665), 1.8f * k)) {
+        float cy = 30 * k, r = 5.5f * k; using (Pen p = new Pen(Tone(0xD8C9E6, 0x5A4665), 1.8f * k)) {
           p.StartCap = p.EndCap = LineCap.Round; float cx = w - 30 * k; g.DrawLine(p, cx - r, cy - r, cx + r, cy + r); g.DrawLine(p, cx + r, cy - r, cx - r, cy + r);
           if (state != "place" && state != "note") { cx = w - 64 * k; r = 6 * k; g.DrawLine(p, cx - r, cy + r, cx + r, cy - r); g.DrawLines(p, new PointF[] { new PointF(cx, cy - r), new PointF(cx + r, cy - r), new PointF(cx + r, cy) }); }
         }
@@ -621,7 +638,7 @@ function Stage-On($h, $fore, $opened) { # fore: what was in front before; opened
   if ($script:stage -and $script:stage.h -ne $h) { Stage-Off $false }
   if (-not $script:stage) {
     if (-not $fore) { $fore = [Hc]::Foreground() }; $view = $(if ($opened) { 0 } else { [Hc]::InView($h) })
-    $script:stage = @{ h = $h; keep = $view -ge .25; away = $script:wasAway; iconic = [bool]($opened -or [Hc]::Iconic($h)); front = ($fore -eq $h); held = ($fore -eq $h); before = $fore; home = ''; draft = ''; jumped = 0; jumps = 0; inBar = $false; above = $(if ($view -ge .25) { [Hc]::Above($h) } else { [IntPtr]::Zero }) }
+    $script:stage = @{ h = $h; keep = $view -ge .25; away = $script:wasAway; iconic = [bool]($opened -or [Hc]::Iconic($h)); front = ($fore -eq $h); held = ($fore -eq $h); before = $fore; home = ''; draft = ''; jumped = 0; jumps = 0; inBar = $false; above = $(if ($opened -or [Hc]::Iconic($h)) { [IntPtr]::Zero } else { [Hc]::Above($h) }) }
     $script:wasAway = $false; Say 'note' ('Claude''s window: ' + $(if ($script:stage.keep) { 'in view, so it stays there' } elseif ($script:stage.away) { 'closed to the clock' } elseif ($script:stage.iconic) { 'minimized' } else { 'behind other windows' }))
     [Hc]::WakeAccessibility($h)
   }
@@ -635,7 +652,7 @@ function Note-Home {
   $u = Page-Url $s.h; if ((Is-Chat $u) -or $u -match '/project/[\w-]+$') { $s.home = $u } elseif (Is-New $u) { $s.home = 'https://claude.ai/new' } else { return }
   $s.draft = Box-Words $s.h; if ((Is-New $s.home) -and -not $s.draft) { $s.home = '' }
 }
-function Hold-Back { $s = $script:stage; if ($s) { [Hc]::KeepBack($s.h, $(if ($s.inBar) { [Bar]::Handle } else { $s.before }), -not $s.keep, $s.above) } }
+function Hold-Back { $s = $script:stage; if ($s) { [Hc]::KeepBack($s.h, $(if ($s.inBar) { [Bar]::Handle } else { $s.before }), -not $s.keep, $s.above); if (-not $s.keep) { [Hc]::Afloat($s.h) } } }
 function Stage-Off($show) {
   if ($script:owe) { # first find out which chat that was, because its page is left now
     if ($show) { [void](Remember $script:owe); $script:owe = $null } else { Settle-Owed; if ($script:owe) { if (-not [Hc]::Closed) { return }; $script:owe = $null } }
@@ -644,7 +661,7 @@ function Stage-Off($show) {
   if ($show) { [Hc]::Reveal($s.h); return }
   # who should have the front afterwards: whatever the person is in by now, or else what they were in before
   $fore = [Hc]::Foreground(); $to = $(if (-not (Ours $fore $s.h)) { $fore } elseif (-not $s.front) { $s.before } else { [IntPtr]::Zero }); if ($to -eq [Bar]::Handle) { $to = [IntPtr]::Zero }
-  if ($s.iconic) { Give-Front $s $to; if ($s.away) { [Hc]::PutAway($s.h) } else { [Hc]::Tuck($s.h) }; [Hc]::Unveil($s.h); Give-Front $s $to; return }
+  if ($s.iconic) { Give-Front $s $to; if ($s.away) { [Hc]::PutAway($s.h) } else { [Hc]::Tuck($s.h) }; [Hc]::Unveil($s.h, $s.above); Give-Front $s $to; return }
   if ($s.home -and (Page-Url $s.h) -ne $s.home) {
     $soft = Press-Chat $s.h $s.home; if (-not $soft) { Open-Link $s.home }
     for ($i = 0; $i -lt 45; $i++) {
@@ -656,7 +673,7 @@ function Stage-Off($show) {
     if ($s.draft) { Start-Sleep -Milliseconds 300; if (-not (Box-Words $s.h)) { [void](Fill-Box $s.h $s.draft) } }
     if ($to -ne [IntPtr]::Zero) { for ($i = 0; $i -lt 5; $i++) { Start-Sleep -Milliseconds 80; Give-Front $s $to } }
   }
-  Give-Front $s $to; [Hc]::Unveil($s.h)
+  Give-Front $s $to; [Hc]::Unveil($s.h, $s.above)
   if ($to -eq [IntPtr]::Zero -and $s.front) { [void][Hc]::Front($s.h) }
 }
 function Ours($f, $h) { $f -eq $h -or $f -eq [Bar]::Handle -or $f -eq [IntPtr]::Zero }
@@ -664,7 +681,7 @@ function Give-Front($s, $to) {
   if ($to -eq [IntPtr]::Zero) { if (-not $s.front) { [Hc]::KeepBack($s.h, $to, -not $s.keep, $s.above) }; return }      # nowhere to go back to: the next window, never Claude
   $f = [Hc]::Foreground(); if ($f -eq $s.h) { [Hc]::KeepBack($s.h, $to, -not $s.keep, $s.above) } elseif ((Ours $f $s.h) -and $f -ne $to) { [void][Hc]::Back($to, $s.h) } }
 function Let-Go($h) { if ($script:stage) { return }; if ($script:wasAway -and $h) { $f = [Hc]::Foreground(); [Hc]::PutAway($h); if ($f -eq $h) { [void][Hc]::Back([IntPtr]::Zero, $h) } }; $script:wasAway = $false; Uncover-All }   # it was made see-through before it came up, but nothing is going to be done with it
-function Uncover-All { foreach ($o in [Hc]::Windows()) { if ([Hc]::Veiled($o.Handle)) { [Hc]::Unveil($o.Handle); Say 'note' 'put a hidden Claude window back' } } }
+function Uncover-All { foreach ($o in [Hc]::Windows()) { if ([Hc]::Veiled($o.Handle)) { [Hc]::Unveil($o.Handle, [IntPtr]::Zero); Say 'note' 'put a hidden Claude window back' } } }
 # Claude came to the front: by itself just after something was done to it, or because the person wants to see it?
 function Mind-Front($since) {
   [Hc]::Watch()
@@ -676,6 +693,7 @@ function Mind-Front($since) {
     return
   }
   if ([Hc]::Iconic($s.h)) { Say 'note' 'you clicked Claude on the taskbar'; Stage-Off $true; return }
+  [Hc]::Afloat($s.h)
   if ($f -ne $s.h) { $s.held = $false; return }
   if ($s.held) { return }
   # by itself, unless the mouse is on the taskbar, or it was brought up again and again
@@ -731,7 +749,7 @@ function Find-Claude($want) {
   try { Open-Link $go } catch { Uncover-All; return $null }; $c = [Diagnostics.Stopwatch]::StartNew()   # no Claude on this PC
   while ($c.ElapsedMilliseconds -lt 45000) { if (Quit) { # it is still coming up: wait for it, so it can be put away again before anyone sees it
       if ($hid) { while ($c.ElapsedMilliseconds -lt 8000 -and -not [Hc]::Urgent -and -not (Claude-Main)) { Start-Sleep -Milliseconds 100 }; Start-Sleep -Milliseconds 300; Let-Go $hid.Handle }; return $null }
-    Start-Sleep -Milliseconds 120; $w = Claude-Main; if ($w) { if ($hid -and $hid.Handle -ne $w.Handle) { [Hc]::Unveil($hid.Handle); $script:wasAway = $false }; return $w.Handle } }
+    Start-Sleep -Milliseconds 120; $w = Claude-Main; if ($w) { if ($hid -and $hid.Handle -ne $w.Handle) { [Hc]::Unveil($hid.Handle, [IntPtr]::Zero); $script:wasAway = $false }; return $w.Handle } }
   $script:wasAway = $false; Uncover-All; return $null
 }
 
@@ -1188,10 +1206,17 @@ function Obey($line) {
   }
 }
 if (-not $native) { Say 'broken' $nativeError; return }
-# In case the last run was cut off in the middle: show Claude's window again, and hang up the voice chat it was in.
-$left = @([Hc]::Windows() | Where-Object { [Hc]::Veiled($_.Handle) }); Uncover-All
+# In case the last run was cut off in the middle: hang up the voice chat Claude was left in, still out of sight, and put its window back the way it was.
+$left = @([Hc]::Windows() | Where-Object { [Hc]::Veiled($_.Handle) })
 Say 'ready' ('' + (Signed-In-Ago)); [Hc]::Listen()
-foreach ($o in $left) { try { [Hc]::WakeAccessibility($o.Handle); if (Voice-On @(Buttons $o.Handle)) { [void](Hang-Up $o.Handle) } } catch { } }
+foreach ($o in $left) {
+  try {
+    $was = [Hc]::Was($o.Handle); $f = [Hc]::Foreground(); if ($f -eq $o.Handle) { $f = [IntPtr]::Zero }
+    $stage = @{ h = $o.Handle; keep = $false; away = $was -eq 2; iconic = $was -ne 0; front = $false; held = $false; before = $f; home = ''; draft = ''; jumped = 0; jumps = 0; inBar = $false; above = [IntPtr]::Zero }
+    [Hc]::WakeAccessibility($o.Handle); if (Voice-On @(Buttons $o.Handle)) { [void](Hang-Up $o.Handle) }; Stage-Off $false; Say 'note' 'put a hidden Claude window back'
+  } catch { }
+}
+$stage = $null; Uncover-All
 while (-not [Hc]::Closed) {
   $line = [Hc]::Next($(if ($talk) { if ($talk.typed -and -not $talk.sent) { 60 } else { 150 } } elseif ([Bar]::Showing) { 150 } else { 700 }))
   try {

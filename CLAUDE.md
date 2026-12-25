@@ -13,7 +13,7 @@ Say "Hey Claude" and talk or type to Claude from anywhere on the PC. This page i
 7. "New chat each time" off: every mode goes on in the last Hey Claude chat. On: every wake starts a new one, which then is the last one.
 8. It hangs up when told to, or after a quiet moment, never while someone is typing. Claude's microphone is never left on out of sight.
 9. When Claude's usage runs out it stays quiet until it is back.
-10. As easy as a phone, in dark and light. Short, plain words.
+10. As easy as a phone, in dark and light. Purple, few things on each screen, short plain words. Show the owner a picture before changing the look.
 11. An update goes out only after the owner says OK.
 
 ## How it is put together
@@ -26,11 +26,15 @@ Say "Hey Claude" and talk or type to Claude from anywhere on the PC. This page i
 | `app/web/` | The page: listening (`engine.js`, on the PC itself), the screens (`index.html`, `app.js`), `desk.js` (what the page may ask of Windows), `update.js` |
 | `app/helper.ps1` | Runs in Windows PowerShell 5.1 and works Claude's window through Windows UI Automation. Holds two C# parts: `Hc` (windows and keyboard) and `Bar` (paints the pop-up). C# 5 only, plain ASCII only |
 | `build/` | Packs the app and makes the setup file. The version number comes from `app/package.json` |
+| `lab/` | The glitch test: a stand-in for the Claude app, a watcher that writes down every 40 ms where all windows are, and about 50 checks. Runs on GitHub's real Windows machines |
 | `updates/latest.json` | What every installed copy looks at: version, notes, the commit that holds the files, and their fingerprints |
 
 Things that are easy to get wrong:
 - Electron hides a window without giving the front to another one, so a hidden window can still be the "front" window. Never bring back a window without checking that it is really shown (`Hc.Shown`, `Hc.Back`).
 - A link from outside (`claude://`) pulls Claude to the front. Press the chat in Claude's sidebar first, and use a link only when that fails.
+- While the helper works Claude's window, that window is see-through and lies on top of everything. It must not be covered: a covered Chromium window stops updating, and the helper then never sees that voice mode started or that an answer came.
+- Pressing a button or filling a box through UI Automation brings Claude's window to the front for about 0.1 seconds. `Hold-Back` gives the front back.
+- A PowerShell function sees the variables of whoever called it. A helper function such as `Now` must read `$script:` names that nobody else uses.
 - `GetAsyncKeyState` makes virus scanners nervous. Do not use it.
 - The page may not reach the internet at all. Keep it that way.
 - No personal details, email addresses or voice samples in this project. It is public.
