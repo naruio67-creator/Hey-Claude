@@ -34,16 +34,21 @@ const connect = async () => {
 // the page keeps its parts inside one block, so they are fetched from the scope of one of its own buttons
 const PARTS = ['wake', 'set', 'keep', 'order', 'tell', 'diary', 'paintShow', 'settle'];
 const hook = async () => {
-  const f = (await cdp('Runtime.evaluate', { expression: "document.getElementById('power').onclick" })).result, got = {};
+  if (!await until('', () => js("!!document.getElementById('power')?.onclick").catch(() => false), 20000, 100)) throw new Cannot('the app\'s page did not get ready');
+  await cdp('Debugger.enable'); const f = (await cdp('Runtime.evaluate', { expression: "document.getElementById('power').onclick" })).result, got = {};   // the scopes only show while this is on
   const inner = (await cdp('Runtime.getProperties', { objectId: f.objectId, ownProperties: true })).internalProperties.find(p => p.name === '[[Scopes]]');
   for (const s of (await cdp('Runtime.getProperties', { objectId: inner.value.objectId, ownProperties: true })).result) if (/^\d+$/.test(s.name)) for (const p of (await cdp('Runtime.getProperties', { objectId: s.value.objectId, ownProperties: true })).result) if (PARTS.includes(p.name) && !got[p.name] && p.value?.objectId) got[p.name] = p.value.objectId;
-  const names = Object.keys(got), lost = PARTS.filter(n => !got[n]); if (lost.some(n => /wake|set|keep|diary/.test(n))) throw new Cannot('could not reach these parts of the page: ' + lost.join(', '));
+  await cdp('Debugger.disable'); const names = Object.keys(got), lost = PARTS.filter(n => !got[n]); if (lost.some(n => /wake|set|keep|diary/.test(n))) throw new Cannot('could not reach these parts of the page: ' + lost.join(', '));
   await cdp('Runtime.callFunctionOn', { objectId: f.objectId, arguments: [{ value: names.join() }, ...names.map(n => ({ objectId: got[n] }))], functionDeclaration: `function (names, ...v) { const L = globalThis.__lab = { events: [] }; names.split(',').forEach((n, i) => { L[n] = v[i]; }); L.diary.push = function (t) { L.events.push([Date.now(), String(t).replace(/^.*?  /, '')]); return Array.prototype.push.call(this, t); }; }` });
 };
 const events = async (from = 0) => (await js('__lab.events')).filter(e => e[0] >= from).map(([t, x]) => ({ t, x }));
 const heard = (re, from, ms, no) => until('', async () => { const L = await events(from); if (no) { const bad = L.find(e => no.test(e.x)); if (bad) throw new Error('the app said "' + bad.x.slice(0, 160) + '"'); } return L.find(e => re.test(e.x)); }, ms, 80);
 const state = () => js("document.getElementById('stateText').textContent");
 const choose = async (show, type, fresh, more = {}) => { await js(`Object.assign(__lab.set, ${JSON.stringify({ show, type, ...(fresh == null ? {} : { fresh }), ...more })}); __lab.keep(); document.getElementById('fresh').checked = __lab.set.fresh; __lab.paintShow?.(); __lab.tell?.('hang ' + __lab.set.hang); 1`); };
+let older = []; const likeNew = async () => { // the page and its Windows part start over with nothing remembered: no last chat
+  older = older.concat(await events()); await js("localStorage.clear(), localStorage.setItem('hey-claude', JSON.stringify({ on: true, ran: true, fresh: false, later: true })), location.reload(), 1"); await wait(700);
+  if (!await until('', () => js("typeof __lab === 'undefined' && document.readyState === 'complete' && !!document.getElementById('power')?.onclick").catch(() => false), 20000, 150)) throw new Cannot('the page did not start over'); await hook(); await up(); };
+const up = async () => { if (!await until('', () => js("/ready: /.test(__lab.diary.join('\\n'))"), 60000, 200)) throw new Cannot('the Windows part of the app did not start: ' + (await js("__lab.diary.join(' / ')"))); if (!await until('', async () => await state() === 'Listening', 60000, 200)) throw new Cannot('the app does not listen: ' + await state()); await wait(300); };
 const wake = async () => { const t = Date.now(); await js('__lab.wake(true, .99, .99), 1'); return t; };
 
 // ---- the stand-in ----
@@ -75,12 +80,12 @@ const talkEnd = async from => { await fake("speak('end the conversation', '')").
 const talk = async (text = words('tell me one thing')) => { const a = await talkStart(); await wait(200); await speak(text); await wait(2300); return { ...a, text, end: await talkEnd(a.t), chat: await landed(text) }; };
 const typeStart = async () => { const t = await wake(), ok = await heard(/^typing/, t, 15000, BAD); if (!ok) throw new Error('the bar did not open for typing'); if (!await until('', async () => { const s = await now(); return open(s.bar) && s.front === 'bar'; }, 4000)) throw new Error('the bar did not get the keyboard, the front is ' + (await now()).front); await wait(150); return { t, ok: ok.t }; };
 const typeSend = async (text, from) => { await tool('keys ' + text); await wait(80); await tool('key enter'); const t = Date.now(); if (!await heard(/^sent/, t - 50, 12000, BAD)) throw new Error('what was typed was not sent'); return t; };
-const answered = async text => { if (!await until('', () => fake(`log.some(l => l.endsWith(' answered')) && !document.querySelector('[aria-label="Currently streaming message"]')`), 15000)) throw new Cannot('the stand-in did not answer'); await wait(2000); };
+const answered = async text => { if (!await until('', () => fake(`(landed.filter(x => x.text === ${JSON.stringify(text)}).at(-1) || {}).done`), 20000)) throw new Cannot('the stand-in did not answer'); await wait(2000); };
 const barX = async () => { const s = await now(); if (!open(s.bar)) throw new Error('the bar was already gone'); await tool(`click ${s.bar.x + s.bar.w - 30} ${s.bar.y + 30}`); const t = Date.now(); await mouseAway(); return t; };
-const type = async (text = words('one short question')) => { const a = await typeStart(); a.sent = await typeSend(text); await answered(); const x = await barX(), e = await heard(/^ended/, x - 50, 8000); if (!e) throw new Error('the X did not end it'); return { ...a, text, end: e.t, chat: await landed(text) }; };
-const fullType = async (text = words('one short question')) => { const t = await wake(), ok = await heard(/^opened/, t, 20000, BAD); if (!ok) throw new Error('Claude did not open for typing'); await wait(700); await fake(`setBox(${JSON.stringify(text)}); 1`); await wait(350); if (!await fake(`(b => b ? (b.click(), 1) : 0)(document.querySelector('[aria-label="Send message"]'))`)) throw new Cannot('the stand-in showed no send button'); await answered(); return { t, ok: ok.t, text, end: Date.now(), chat: await landed(text) }; };
+const type = async (text = words('one short question')) => { const a = await typeStart(); a.sent = await typeSend(text); await answered(text); a.x = await barX(); const e = await heard(/^ended/, a.x - 150, 8000); if (!e) throw new Error('the X did not end it'); return { ...a, text, end: e.t, chat: await landed(text) }; };
+const fullType = async (text = words('one short question')) => { const t = await wake(), ok = await heard(/^opened/, t, 20000, BAD); if (!ok) throw new Error('Claude did not open for typing'); await wait(700); await fake(`setBox(${JSON.stringify(text)}); 1`); await wait(350); if (!await fake(`(b => b ? (b.click(), 1) : 0)(document.querySelector('[aria-label="Send message"]'))`)) throw new Cannot('the stand-in showed no send button'); await answered(text); return { t, ok: ok.t, text, end: Date.now(), chat: await landed(text) }; };
 const HOW = { 'bar+talk': ['bar', false, talk], 'quiet+talk': ['quiet', false, talk], 'bar+type': ['bar', true, type], 'full+talk': ['full', false, talk], 'full+type': ['full', true, fullType] };
-let last = null; const converse = async (how, fresh = false) => { const [show, typed, go] = HOW[how]; await choose(show, typed, fresh); const r = await go(); await clickNormal(); await wait(500); return last = { how, ...r }; };
+let last = null; const converse = async (how, fresh = false) => { last = null; const [show, typed, go] = HOW[how]; await choose(show, typed, fresh); await idle(); const r = await go(); if (!r.chat) throw new Cannot('the message is not in any chat'); await clickNormal(); await wait(600); return last = { how, ...r }; };   // fresh: null leaves the switch as it is
 
 // ---- the checks: each returns { ok, saw } ----
 const checks = [];
@@ -102,6 +107,63 @@ for (const [how, a, b] of [['quiet+talk', 1, 1], ['bar+talk', 1, 2], ['bar+type'
   check(`g1 ${how}, closed, then the normal window`, a, g1(how, 'close', 'min')); check(`g1 ${how}, closed right before`, a, g1(how, 'close now', 'min')); check(`g1 ${how}, minimized`, b, g1(how, 'min', 'min')); check(`g1 ${how}, minimized right before`, b, g1(how, 'min now', 'min'));
 }
 check('g1 bar+talk, closed, Claude in the tray', 2, g1('bar+talk', 'close', 'tray'));
+
+// G2: with "New chat each time" off it goes on in the same chat, whichever way it is used
+const place = (one, two, el) => two === one ? 'the same chat' : two === el ? 'the chat Claude happened to show, ' + short(el) : 'a different chat, ' + short(two);
+const g2 = (a, b) => async () => {
+  if (last?.how !== a || last.fresh) { await scene({ claude: 'view' }); await converse(a); } const one = last, el = await elsewhere(), two = await converse(b);
+  return { ok: two.chat === one.chat, saw: `${a} was in chat ${short(one.chat)}; ${b} after it went to ${place(one.chat, two.chat, el)}` };
+};
+const chain = ['bar+talk', 'bar+talk', 'quiet+talk', 'quiet+talk', 'bar+type', 'bar+type', 'full+talk', 'full+talk', 'full+type', 'full+type', 'bar+talk'];
+for (let i = 1; i < chain.length; i++) check(chain[i] === chain[i - 1] ? `g2 ${chain[i]} twice, same chat` : `g2 ${chain[i - 1]}, then ${chain[i]}, same chat`, 3, g2(chain[i - 1], chain[i]));
+for (const n of [1, 2, 3]) check(`g2 bar+type, first message, X after ${n} s, same chat`, 4, async () => {
+  await scene({ claude: 'view' }); await likeNew(); await choose('bar', true, false); await fake("opt.think = 2600; opt.reply = 'A longer answer that takes its time, '.repeat(6); 1"); const a = await typeStart(), text = words('the first message'), sent = await typeSend(text); const seen = (await heard(/^sent/, sent - 50, 5000)).t;
+  await wait(seen + n * 1000 - Date.now()); const x = await barX(), e = await heard(/^ended/, x - 150, 9000); if (!e) throw new Error('the X did not end it'); const one = await landed(text); await clickNormal(); await answered(text); await fake("opt.think = 0; opt.reply = ''; 1"); const el = await elsewhere(), two = await converse('bar+type');
+  return { ok: two.chat === one, saw: `the X came ${secs(x - seen)} after sending; the first message is in chat ${short(one)}, the next one went to ${place(one, two.chat, el)}` };
+});
+for (const after of [false, true]) check(`g2 Hey Claude again ${after ? 'after an answer' : 'with half a message'} in the bar`, 4, async () => {
+  if (last?.how !== 'bar+type') { await scene({ claude: 'view' }); await converse('bar+type'); } const one = last, el = await elsewhere(); last = null; await choose('bar', true, false); await idle(); await typeStart(); let was = 'half a thought';
+  if (after) { was = words('a question before'); await typeSend(was); await answered(was); } else await tool('keys ' + was); await wait(400); await shot(`g2 again ${after ? 'after an answer' : 'half'} - before`);
+  const t = await wake(); if (!await heard(/^typing/, t, 12000, BAD)) throw new Error('a second "Hey Claude" did nothing'); await until('', async () => { const s = await now(); return open(s.bar) && s.front === 'bar'; }, 3000); await wait(400); await shot(`g2 again ${after ? 'after an answer' : 'half'} - after`);
+  const text = words('the whole message'), n = await fake('landed.length'); await typeSend(text); await until('', async () => await fake('landed.length') > n, 6000); const got = await fake('landed.at(-1)'); await answered(got.text); await barX(); await clickNormal(); await wait(600);
+  return { ok: got.text === text && got.chat === one.chat, saw: `the box ${got.text === text ? 'was empty' : 'still held "' + got.text.replace(text, '') + '"'}; the message went to ${place(one.chat, got.chat, el)}` };
+});
+
+// G3: typing. Half a reply is never thrown away, and Claude's own window is left alone
+const reply = async () => { // an answer in the bar, and the cursor in it for the next question
+  await choose('bar', true, true, { hang: 6 }); await scene({ claude: 'min' }); const a = await typeStart(), text = words('one short question'); await typeSend(text); await answered(text); const s = await now(); if (!open(s.bar)) throw new Error('the bar was gone right after the answer');
+  if (s.front !== 'bar') await tool(`click ${s.bar.x + 200} ${s.bar.y + 30}`); await mouseAway(); if (!await until('', async () => (await now()).front === 'bar', 2500)) throw new Error('a click on the bar did not give it the keyboard'); return { ...a, chat: await landed(text) };
+};
+check('g3 half a reply stays for 60 s', 4, async () => {
+  await reply(); const half = words('half a reply'); await tool('keys ' + half); const t = Date.now(); await wait(300); await shot('g3 half a reply'); while (Date.now() < t + 60000) { await wait(250); const s = await now(); if (!open(s.bar)) break; }
+  await shot('g3 half a reply, later'); const L = samples(t, Date.now()), gone = L.find(s => !open(s.bar)); if (gone) { await clickNormal(); return { ok: false, saw: `the bar closed by itself ${secs(gone.t - t)} after the last key, with "${half}" still in it` }; }
+  const lost = spells(L, s => s.front !== 'bar', t), n = await fake('landed.length'); await tool('keys  and the rest'); await tool('key enter'); await until('', async () => await fake('landed.length') > n, 8000); const got = (await fake('landed.at(-1)')).text; await wait(2500); await barX().catch(() => {});
+  return { ok: got === half + ' and the rest', saw: `the bar stayed for 60 s; sent after that: "${got}"${lost.length ? '; the keyboard was away from it ' + tellSpells(lost) : ''}` };
+});
+check('g3 words cleared, it closes by itself', 4, async () => {
+  await reply(); const some = 'never mind this'; await tool('keys ' + some); await wait(1500); if (!open((await now()).bar)) throw new Error('the bar closed while there were words in it'); await tool('key back ' + some.length); const t = Date.now(); await shot('g3 words cleared');
+  const s = await until('', async () => { const s = await now(); return !open(s.bar) && s; }, 110000, 200); await clickNormal(); return { ok: !!s, saw: s ? `it closed ${secs(s.t - t)} after the words were cleared` : 'it was still open 110 s after the words were cleared' };
+});
+for (const how of ['bar+talk', 'bar+type']) check(`g3 Claude in view, ${how}, its window is left alone`, 4, async () => {
+  const page = '/chat/11111111-aaaa-4bbb-8ccc-0123456789ab', [show, typed, go] = HOW[how]; await choose(show, typed, true, { hang: 6 }); await scene({ claude: 'view', page }); const s0 = await now(); if (!shown(s0.claude)) throw new Cannot('the stand-in is not in view'); await shot(`g3 ${how} in view - before`);
+  alarm = { f: s => s.claude && s.claude.alpha === 0, name: 'Claude see-through' }; const c = await go(), box = w => [w.x, w.y, w.w, w.h, w.vis, w.min].join(), pair = s => s.order.filter(n => n === 'claude' || n === 'normal').join(' over '); await wait(Math.max(0, c.end + 3000 - Date.now())); await shot(`g3 ${how} in view - after`);
+  const L = samples(c.t - 100, c.end + 3000), Z = c.t, moved = spells(L, s => !s.claude || box(s.claude) !== box(s0.claude), Z), thin = spells(L, s => s.claude && (s.claude.alpha !== 255 || s.claude.cloak), Z), turned = spells(L, s => pair(s) !== pair(s0), Z);
+  const typing = t => typed && (t < c.sent + 800 || t > c.x - 200 && t < c.x + 800), away = spells(L, s => s.front !== 'normal' && s.front !== 'none' && !(s.front === 'bar' && typing(s.t)), Z), end = L.at(-1), at = await fake('location.pathname');
+  const bad = [[moved, 'its window was moved or hidden'], [thin, 'its window was see-through (alpha ' + (thin[0]?.first.claude.alpha) + ')'], [turned, 'the order of the windows changed to ' + (turned[0] ? pair(turned[0].first) || 'nothing' : '')], [away, 'the normal window lost the keyboard']].filter(x => x[0].length);
+  return { ok: !bad.length && end.front === 'normal', saw: (bad.length ? bad.map(([L, t]) => t + ' ' + tellSpells(L)).join('; ') : 'place, alpha, order and keyboard stayed as they were') + '; at the end the front is ' + end.front + (at === page ? '' : ', and Claude shows another page than before') };
+});
+
+// G4: the switch in Settings, pressed with the mouse
+const clickOn = async sel => { const [x, y] = await js(`(r => [(r.x + r.width / 2) * devicePixelRatio, (r.y + r.height / 2) * devicePixelRatio])(document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect())`), [cx, cy] = (await tool('client app')).split(' ').map(Number); await tool(`click ${Math.round(cx + x)} ${Math.round(cy + y)}`); await wait(250); };
+const flip = async want => {
+  await idle(); await js("window.hey.call('show')"); if (!await until('', async () => open((await now()).app), 4000)) throw new Cannot('the app\'s window did not open'); await tool('place app ' + LAY.app.join(' ')); await wait(150); await tool('frame app title'); await wait(200); await clickOn('#nav [data-to=more]'); await js("document.getElementById('fresh').scrollIntoView({ block: 'center' }), 1"); await wait(200);
+  const look = () => js("[__lab.set.fresh, document.getElementById('fresh').checked, JSON.parse(localStorage['hey-claude']).fresh]"); if ((await look())[0] === want) { await clickOn('#fresh'); await wait(200); } await clickOn('#fresh'); await wait(300); const got = await look(); await shot('g4 switch ' + (want ? 'on' : 'off'));
+  if (got.some(x => x !== want)) throw new Error(`after a click on the switch it is ${got.map(x => x ? 'on' : 'off').join(', ')} (in use, on the screen, saved), not ${want ? 'on' : 'off'}`); await tool('frame app close'); await until('', async () => !open((await now()).app), 3000); await clickNormal(); await wait(400);
+};
+for (const how of ['bar+talk', 'bar+type']) for (const on of [true, false]) check(`g4 ${how}, switched ${on ? 'on, a new chat' : 'off, the same chat'}`, how === 'bar+talk' ? 1 : 2, async () => {
+  if (!last) { await scene({ claude: 'view' }); await converse(how, !on); } const one = last; await flip(on); const el = await elsewhere(), known = [...new Set((await fake('landed')).map(x => x.chat))].concat(el), two = await converse(how, null);
+  return { ok: on ? !known.includes(two.chat) : two.chat === one.chat, saw: `the last chat was ${short(one.chat)}; after switching it ${on ? 'on' : 'off'} the next message went to ${known.includes(two.chat) ? place(one.chat, two.chat, el) : 'a new chat, ' + short(two.chat)}` };
+});
 
 // ---- run ----
 const mine = asked.length && asked[0] !== 'all' ? checks.filter(c => asked.some(a => c.name.toLowerCase().startsWith(a.toLowerCase()) || c.name.toLowerCase().includes(a.toLowerCase()))).filter((c, i) => i % N === P - 1) : checks.filter(c => c.share === P);
@@ -127,7 +189,7 @@ try {
   }
 } catch (e) { fatal = e.message; print('CANNOT  the test itself stopped: ' + e.stack); for (const c of mine) if (!results.some(r => r.name === c.name)) results.push({ name: c.name, status: 'CANNOT', saw: fatal, seconds: 0 }); }
 try { await shot('the end'); } catch {}
-try { fs.writeFileSync(path.join(OUT, 'diary.txt'), (await events()).map(e => new Date(e.t).toISOString().slice(11, 23) + '  ' + e.x).join('\n') + '\n\nWhy the window closed or hid:\n' + (await js("window.hey.call('life')")).join('\n') + '\n\nErrors:\n' + (await js("localStorage['hey-claude-errors'] || 'none'"))); } catch (e) { print('no diary: ' + e.message); }
+try { fs.writeFileSync(path.join(OUT, 'diary.txt'), older.concat(await events()).map(e => new Date(e.t).toISOString().slice(11, 23) + '  ' + e.x).join('\n') + '\n\nWhy the window closed or hid:\n' + (await js("window.hey.call('life')")).join('\n') + '\n\nErrors:\n' + (await js("localStorage['hey-claude-errors'] || 'none'"))); } catch (e) { print('no diary: ' + e.message); }
 try { fs.appendFileSync(path.join(OUT, 'stand-in.log'), '\npage: ' + (await fake('log.join("\\n")'))); } catch {}
 const wide = Math.max(...results.map(r => r.name.length)); print(''); for (const r of results) print((r.status + '      ').slice(0, 7) + r.name.padEnd(wide) + '  ' + r.seconds + ' s'); fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify(results, null, 1)); fs.writeFileSync(path.join(OUT, 'report.txt'), lines.join('\n'));
 try { await tool('quit'); } catch {} for (const p of [normal, eyes, app, standin]) try { p?.kill(); } catch {} process.exit(0);
