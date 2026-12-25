@@ -64,7 +64,9 @@ const menu = () => tray?.setContextMenu(Menu.buildFromTemplate([
 const BOOT = "$l=New-Object Collections.Generic.List[string];while(($x=[Console]::In.ReadLine()) -ne '#RUN#'){$l.Add($x)};. ([scriptblock]::Create($l -join [char]10))";
 const POWERSHELL = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : 'powershell.exe';
 const startHelper = id => {
-  stopHelper(); const c = spawn(POWERSHELL, ['-NoLogo', '-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-Command', BOOT], { windowsHide: true }); const me = helper = { id, c };
+  // Windows ends every program that this one started the moment this one is gone, also after a crash. The helper has to outlive that: it hangs up, puts Claude's window back and starts this program again. One step further away (below a cmd.exe) it does
+  stopHelper(); const how = ['-NoLogo', '-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-Command'];
+  const c = process.platform === 'win32' ? spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe'), ['/d', '/s', '/c', '""' + POWERSHELL + '" ' + how.join(' ') + ' "' + BOOT + '""'], { windowsHide: true, windowsVerbatimArguments: true }) : spawn(POWERSHELL, [...how, BOOT], { windowsHide: true }); const me = helper = { id, c };
   c.stdout.setEncoding('utf8'); c.stderr.setEncoding('utf8'); c.stdin.on('error', () => {});
   c.stdout.on('data', d => send('helper', id, 'out', d)); c.stderr.on('data', d => send('helper', id, 'err', d));
   c.on('error', e => { if (helper === me) helper = null; send('helper', id, 'error', e.message); });
@@ -105,9 +107,16 @@ const upApply = async () => {
   app.relaunch({ args }); await quit('restarting for version ' + upd.version);
 };
 Object.assign(asks, { 'update-state': updState, 'update-check': () => { upCheck(true); }, 'update-apply': () => { upApply(); }, 'update-auto': on => { kept.auto = !!on; keep(); if (on) upCheck(); }, 'news-seen': () => { kept.seen = updater.mine; keep(); } });
+// ---- the meter: how much of the Claude plan is left ----
+const meter = require('./meter.js'); meter.hear((tag, text) => { if (tag === 'open') show('the meter\'s menu'); send('meter', tag, text); });
+const meterOn = on => { kept.meter = !!on; keep(); return meter.turn(kept.meter); };
+Object.assign(asks, {
+  'meter-state': async () => ({ there: meter.there(), on: !!kept.meter, old: await meter.old(), later: !!kept.meterLater, ...meter.last }), 'meter-on': on => { meterOn(on); }, 'meter-tell': line => meter.tell(String(line)), 'meter-later': () => { kept.meterLater = true; keep(); },
+  'meter-move': async () => { const how = await meter.retire(); wrote('the separate Claude Meter: ' + how); if (how === 'gone' || how === 'none') meterOn(true); return how; }
+});
 ipcMain.handle('hey', (e, what, ...a) => { if (e.senderFrame?.url.startsWith('hey://app/') && Object.hasOwn(asks, what)) return asks[what](...a); });
 
-const quit = async why => { if (quitting) return; quitting = true; wrote('ended: ' + why); if (loaded) updater.good(); win?.hide(); await stopHelper(); app.quit(); };
+const quit = async why => { if (quitting) return; quitting = true; wrote('ended: ' + why); if (loaded) updater.good(); win?.hide(); await Promise.all([stopHelper(), meter.stop()]); app.quit(); };
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.wasm': 'application/wasm', '.txt': 'text/plain', '.woff2': 'font/woff2' };
 const CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:";
 
@@ -130,7 +139,7 @@ else {
     session.defaultSession.setPermissionRequestHandler((w, p, yes, d) => yes(p === 'clipboard-sanitized-write' || p === 'media' && sound(d)));
     session.defaultSession.setPermissionCheckHandler((w, p, o, d) => p === 'clipboard-sanitized-write' || p === 'media' && sound(d));
     try { tray = new Tray(path.join(__dirname, 'icon.ico')); tray.setToolTip('Hey Claude'); tray.on('click', () => show('the icon by the clock')); tray.on('double-click', () => show('the icon by the clock')); menu(); } catch {}
-    open(says(HIDDEN));
+    open(says(HIDDEN)); if (kept.meter) meter.turn(true);
     win.webContents.once('did-finish-load', () => { loaded = true; setTimeout(() => { if (!quitting && !win.webContents.isCrashed()) updater.good(); }, 12000); setTimeout(upCheck, 15000); });
     setInterval(() => { if (Date.now() - lastCheck > 24 * 3600e3) upCheck(); }, 600e3);
   });

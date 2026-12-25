@@ -130,7 +130,7 @@ select option{background:var(--card);color:var(--ink)}
 .notice .pair{margin-top:14px}
 .notice:not([hidden])~.notice{display:none}
 #home:has(.notice:not([hidden])){--big:clamp(104px,calc(100vh - 560px),150px);gap:20px}
-#home:has(:is(#lesson,#news,#teach):not([hidden])):not(:has(#fix:not([hidden]))) :is(#modes,#now){display:none}
+#home:has(:is(#lesson,#news,#moveIn,#teach):not([hidden])):not(:has(#fix:not([hidden]))) :is(#modes,#now){display:none}
 #home:has(#asks:not([hidden])){--big:clamp(104px,calc(100vh - 550px),160px);gap:20px}
 #dots{display:flex;gap:8px;margin-top:14px}
 #dots i{flex:1;height:8px;border-radius:4px;background:var(--off);transition:background .2s}
@@ -175,6 +175,17 @@ select option{background:var(--card);color:var(--ink)}
 #again{margin:-3px 0 -10px}
 
 /* help */
+#left{color:var(--dusk);font-size:15px;font-variant-numeric:tabular-nums;min-height:44px;padding:0 14px;margin-bottom:-14px;border-radius:12px}
+#left:hover{color:var(--ink)}
+#mRest>*{margin-top:14px}
+#mSetup{width:100%}
+#mRest.bare>:not(#mSetup){display:none}
+#mBars .limit{padding:14px 0 13px}
+#mBars p{display:flex;justify-content:space-between;font-weight:500}
+#mBars span{font-variant-numeric:tabular-nums}
+#mBars i{display:block;height:8px;margin:9px 0 7px;border-radius:4px;background:linear-gradient(90deg,var(--acc) var(--left),var(--off) var(--left))}
+#mBars .low span{font-weight:700}
+
 #results{padding:12px 0;display:grid;gap:4px;font-size:15px;line-height:1.35}
 #results li{display:grid;grid-template-columns:20px 1fr;gap:10px}
 #results svg{width:20px;height:20px;fill:none;stroke:var(--acc);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
@@ -224,7 +235,7 @@ select option{background:var(--card);color:var(--ink)}
 <section class="screen" id="home" data-on>
   <h1 id="phrase" aria-label="Hey Claude"><span aria-hidden="true">Hey</span><span aria-hidden="true">Claude</span></h1>
   <button id="power" hidden aria-label="Listen for Hey Claude"><canvas id="ripples" aria-hidden="true"></canvas><span><i></i><i></i><i></i></span></button>
-  <div><p id="state" role="status" aria-live="polite"><span id="stateText">Starting</span></p><p id="say"></p></div>
+  <div><p id="state" role="status" aria-live="polite"><span id="stateText">Starting</span></p><p id="say"></p><button id="left" data-to="meter" hidden></button></div>
   <button class="btn strong" id="install" hidden>Install as app</button>
   <ul class="card" id="asks" hidden>
     <li class="row"><div><b class="name">Your microphone</b><small>So it hears you. The sound is checked on this PC and never saved or sent.</small></div></li>
@@ -234,6 +245,7 @@ select option{background:var(--card);color:var(--ink)}
   <section class="card notice" id="fix" hidden aria-live="assertive"><p id="fixText"></p><div class="pair"><button class="btn strong" id="fixDo" hidden></button><button class="btn" id="fixCopy">Copy report</button></div></section>
   <section class="card notice" id="lesson" hidden aria-live="polite"><p id="lessonText"></p><div id="dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><div class="pair"><button class="btn" id="lessonStop">Stop</button></div></section>
   <section class="card notice" id="news" hidden><p id="newsText"></p><div class="pair"><button class="btn" id="newsOk">OK</button></div></section>
+  <section class="card notice" id="moveIn" hidden><p id="moveText">Your Claude Meter is a part of this app now. One icon, one update. It is purple at first, and all your themes, warnings and projects are still there.</p><div class="pair"><button class="btn strong" id="moveDo">Move it in</button><button class="btn" id="moveLater">Not now</button></div></section>
   <section class="card notice" id="teach" hidden><p>Want it to answer only to you? Say "Hey Claude" five times and it learns your voice.</p><div class="pair"><button class="btn strong" id="teachDo">Teach it my voice</button><button class="btn" id="teachLater">Not now</button></div></section>
   <div id="modes" hidden>
     <fieldset class="pick" aria-label="Where Claude answers"><label><input type="radio" name="show" value="bar">Pop-up</label><label><input type="radio" name="show" value="quiet">Background</label><label><input type="radio" name="show" value="full">Full Claude</label></fieldset>
@@ -249,6 +261,7 @@ select option{background:var(--card);color:var(--ink)}
     <button class="row" data-to="look">Look<span class="val" id="lookNow"></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
     <button class="row" data-to="chats">Chats<span class="val" id="chatsNow"></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
     <button class="row" data-to="voice">Voice<span class="val" id="voiceNow"></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
+    <button class="row" data-to="meter" id="mRow">Meter<span class="val" id="meterNow"></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
     <button class="row" data-to="popup">Pop-up<span class="val"></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
     <button class="row" data-to="pc">This PC<span class="val"></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
     <button class="row" data-to="updates">Updates<span class="val" id="updatesNow"></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
@@ -291,6 +304,22 @@ select option{background:var(--card);color:var(--ink)}
   </div>
 </section>
 
+<section class="screen" id="meter" data-up="more" hidden><button class="back" data-to="more"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>Settings</button><h2>Meter</h2>
+  <div class="card"><div class="row"><div><label for="mOn">Show how much is left</label><small id="mNote"></small></div><input class="switch" type="checkbox" id="mOn"></div></div>
+  <div id="mRest" hidden>
+  <button class="btn strong" id="mSetup" data-open="setup" hidden>Set it up</button>
+  <div class="card" id="mBars" hidden></div>
+  <fieldset class="pick" aria-label="Where it shows"><label><input type="radio" name="where" value="bar">Bar</label><label><input type="radio" name="where" value="small">Small bar</label><label><input type="radio" name="where" value="strip">Taskbar</label><label><input type="radio" name="where" value="none">Only here</label></fieldset>
+  <div class="card">
+    <button class="row" data-open="themes">Theme<span class="val" id="mTheme"></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
+    <button class="row" data-open="clear">See-through<span class="val"></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
+    <button class="row" data-open="alerts">Warnings<span class="val"></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
+    <button class="row" data-open="projects">Projects and chats<span class="val"></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5l6.5 6.5L9 18.5"/></svg></button>
+    <div class="row"><div><label for="mSay">Say warnings out loud</label></div><input class="switch" type="checkbox" id="mSay"></div>
+    <div class="row"><div><label for="mUsed">Count what is used</label></div><input class="switch" type="checkbox" id="mUsed"></div>
+  </div></div>
+</section>
+
 <section class="screen" id="popup" data-up="more" hidden><button class="back" data-to="more"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>Settings</button><h2>Pop-up</h2>
   <div id="desk" aria-hidden="true"><div id="bar"><span><i></i><i></i><i></i></span><p>What's the weather tomorrow?</p><p>Cold and sunny, with a high of minus four.</p></div></div>
   <div class="card">
@@ -331,6 +360,7 @@ select option{background:var(--card);color:var(--ink)}
 <script src="desk.js"></script>
 <script src="waves.js"></script>
 <script src="app.js"></script>
+<script src="meter.js"></script>
 <script src="update.js"></script>
 </body>
 </html>

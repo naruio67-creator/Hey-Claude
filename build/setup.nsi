@@ -20,13 +20,13 @@ RequestExecutionLevel user
 ManifestDPIAware true
 ManifestSupportedOS all
 BrandingText "Made by Rad. Not made by Anthropic."
-VIProductVersion 3.2.0.0
+VIProductVersion ${VER}.0
 VIAddVersionKey ProductName "Hey Claude"
 VIAddVersionKey FileDescription "Hey Claude Setup"
 VIAddVersionKey CompanyName "Rad"
 VIAddVersionKey LegalCopyright "Made by Rad. Not made by Anthropic."
-VIAddVersionKey FileVersion "3.2.0"
-VIAddVersionKey ProductVersion "3.2.0"
+VIAddVersionKey FileVersion "${VER}"
+VIAddVersionKey ProductVersion "${VER}"
 !define MUI_ICON "..\app\icon.ico"
 !define MUI_UNICON "..\app\icon.ico"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "side.bmp"
@@ -50,6 +50,9 @@ Function ${un}CloseIt ; ask a running copy to finish: it hangs up and puts Claud
     Return
   ${EndIf}
   DetailPrint "Closing Hey Claude"
+  FileOpen $2 "$TEMP\hey-claude-setup.txt" w   ; so that its helper does not start it again if it has to be ended by force
+  FileWrite $2 "busy"
+  FileClose $2
   ExecWait '"$INSTDIR\Hey Claude.exe" --quit'
   StrCpy $0 0
   ${Do}
@@ -67,6 +70,7 @@ Function ${un}CloseIt ; ask a running copy to finish: it hangs up and puts Claud
       ${ExitDo}
     ${EndIf}
   ${Loop}
+  nsExec::Exec 'taskkill /F /IM "HeyClaudeMeter.exe"'   ; the meter ends together with the app; this is only for one that did not
 FunctionEnd
 !macroend
 !insertmacro CLOSE ""
@@ -93,7 +97,7 @@ Section
   CreateShortcut "$SMPROGRAMS\Hey Claude.lnk" "$INSTDIR\Hey Claude.exe"
   CreateShortcut "$DESKTOP\Hey Claude.lnk" "$INSTDIR\Hey Claude.exe"
   WriteRegStr HKCU "${KEY}" DisplayName "Hey Claude"
-  WriteRegStr HKCU "${KEY}" DisplayVersion "3.2.0"
+  WriteRegStr HKCU "${KEY}" DisplayVersion "${VER}"
   WriteRegStr HKCU "${KEY}" Publisher "Rad"
   WriteRegStr HKCU "${KEY}" DisplayIcon "$INSTDIR\Hey Claude.exe"
   WriteRegStr HKCU "${KEY}" InstallLocation "$INSTDIR"
@@ -103,6 +107,7 @@ Section
   WriteRegDWORD HKCU "${KEY}" NoRepair 1
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   WriteRegDWORD HKCU "${KEY}" EstimatedSize $0
+  Delete "$TEMP\hey-claude-setup.txt"
 SectionEnd
 
 Section Uninstall
@@ -116,4 +121,5 @@ Section Uninstall
   RMDir /r "$APPDATA\Hey Claude"
   SetOutPath "$TEMP"
   RMDir /r "$INSTDIR"
+  Delete "$TEMP\hey-claude-setup.txt"
 SectionEnd

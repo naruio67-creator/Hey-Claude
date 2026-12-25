@@ -1,9 +1,7 @@
-name: Make the setup file
+name: Try the setup file
 on:
-  workflow_dispatch:
   push:
-    branches: [main]
-    paths: ['build/**', '.github/workflows/setup-file.yml']
+    branches: [lab-3]
 permissions:
   contents: read
 jobs:
@@ -27,13 +25,20 @@ jobs:
       - name: Make the setup file
         run: |
           choco install nsis -y --no-progress | Select-Object -Last 3
-          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" -V2 "-DOUT=$PWD\out\Hey Claude Setup.exe" "-DSRC=$PWD\out\app" build\setup.nsi
+          $ver = (Get-Content app/package.json -Raw | ConvertFrom-Json).version
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" -V2 "-DVER=$ver" "-DOUT=$PWD\out\Hey Claude Setup.exe" "-DSRC=$PWD\out\app" build\setup.nsi
           if ($LASTEXITCODE) { throw 'the setup file was not made' }
           Get-FileHash 'out\Hey Claude Setup.exe' | Format-List
       - name: Install it and start it
         run: |
           $p = Start-Process 'out\Hey Claude Setup.exe' '/S' -PassThru -Wait; if ($p.ExitCode) { throw "setup ended with $($p.ExitCode)" }
           node build/try.mjs; if ($LASTEXITCODE) { throw 'the installed app did not pass' }
+      - name: Install it over the running app
+        run: |
+          $exe = "$env:LOCALAPPDATA\Programs\Hey Claude\Hey Claude.exe"; Start-Process $exe; Start-Sleep 12; 'running before: ' + ((Get-Process 'Hey Claude', HeyClaudeMeter -ErrorAction SilentlyContinue | Group-Object Name | ForEach-Object { $_.Name + ' x' + $_.Count }) -join ', ')
+          $p = Start-Process 'out\Hey Claude Setup.exe' '/S' -PassThru -Wait; if ($p.ExitCode) { throw "setup over the running app ended with $($p.ExitCode)" }
+          Start-Sleep 3; $left = @(Get-Process 'Hey Claude', HeyClaudeMeter -ErrorAction SilentlyContinue).Count; if ($left) { throw "$left programs of it still ran after the setup" }
+          Start-Process $exe; Start-Sleep 10; if (-not (Get-Process 'Hey Claude' -ErrorAction SilentlyContinue)) { throw 'it does not start after that' }; if (Test-Path "$env:TEMP\hey-claude-setup.txt") { throw 'the setup left its marker behind' }; 'installed over the running app'
       - name: Uninstall it
         run: |
           $d = "$env:LOCALAPPDATA\Programs\Hey Claude"; Start-Process "$d\Uninstall Hey Claude.exe" '/S' -Wait
@@ -41,8 +46,3 @@ jobs:
           if (Test-Path $d) { throw 'something was left behind' }
           if ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').'ca.rad.heyclaude') { throw 'it still starts with Windows' }
           'uninstalled cleanly'
-      - uses: actions/upload-artifact@v4
-        with: { name: Hey-Claude-Setup, path: 'out/Hey Claude Setup.exe', if-no-files-found: error, compression-level: 0 }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: screen, path: out/screen.png, if-no-files-found: ignore }

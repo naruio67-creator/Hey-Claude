@@ -12,7 +12,14 @@ const wakeUp = () => coming = coming || (async () => {
 })().catch(e => { coming = null; throw e; });
 
 const T = (type, data, dims) => new ort.Tensor(type, data, dims), ones = n => new BigInt64Array(n).fill(1n);
-async function hear(x) { // 16 kHz sound in, text out
+// The model takes a bit over nine seconds at a time. Longer sound is cut where it is quietest, so no word is cut in two.
+const PIECE = 8.6 * 16000, pieces = x => {
+  const out = []; let p = 0;
+  while (x.length - p > PIECE) { let best = p + PIECE, low = Infinity; for (let i = p + 4.5 * 16000; i < p + PIECE - 1600; i += 480) { let e = 0; for (let k = i - 1600; k < i + 1600; k++) e += x[k] * x[k]; if (e < low) { low = e; best = i; } } out.push(x.slice(p, best)); p = best; }
+  if (x.length - p > 3200) out.push(x.slice(p)); return out;
+};
+async function hear(x) { const all = []; for (const s of pieces(x)) { const t = await hearOne(s); if (t) all.push(t); } return all.join(' '); }
+async function hearOne(x) { // 16 kHz sound in, text out
   let hi = 0; for (const v of x) hi = Math.max(hi, Math.abs(v)); if (hi < .002) return ''; const up = Math.min(20, .5 / hi), s = x.map(v => v * up);   // a quiet voice counts as much as a loud one
   const states = (await enc.run({ input_values: T('float32', s, [1, s.length]), attention_mask: T('int64', ones(s.length), [1, s.length]) })).last_hidden_state, n = states.dims[1];
   const names = dec.inputNames.filter(k => k.startsWith('past_key_values.')), past = {}; for (const k of names) past[k] = T('float32', new Float32Array(0), [1, 8, 0, 36]);

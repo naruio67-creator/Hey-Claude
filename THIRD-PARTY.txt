@@ -3,7 +3,10 @@ Hey Claude uses the work of others. Thank you.
 Electron (MIT) and Chromium: see LICENSE.electron.txt and LICENSES.chromium.html
 ONNX Runtime Web, Microsoft (MIT): https://github.com/microsoft/onnxruntime
 Keyword spotting model "sherpa-onnx-kws-zipformer-gigaspeech-3.3M", k2-fsa (Apache License 2.0): https://github.com/k2-fsa/sherpa-onnx
+Speech model "Moonshine Tiny (English)", Useful Sensors, Inc. / Moonshine AI (MIT, see app/web/ears/LICENSE): https://github.com/moonshine-ai/moonshine
 Speaker model ResNet34 trained on VoxCeleb, WeSpeaker (Apache License 2.0; model CC BY 4.0): https://github.com/wenet-e2e/wespeaker
 Inter and Inter Tight, The Inter Project Authors (SIL Open Font License 1.1): https://github.com/rsms/inter
+In the meter: Cinzel, Share Tech Mono and Chakra Petch (SIL Open Font License 1.1, see app/meter/licences)
 
 Hey Claude is not made by, or connected to, Anthropic. Claude is a trademark of Anthropic, PBC.
+The Warhammer 40,000 and anime themes of the meter are unofficial fan tributes. The names belong to Games Workshop and to the owners of the shows, who have nothing to do with this app.
