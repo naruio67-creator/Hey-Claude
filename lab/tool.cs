@@ -122,6 +122,7 @@ static class Tool {
       case "fronts": { for (int i = 0; i < 60 && fronting; i++) Thread.Sleep(25); return fronts; }
       case "poke": { IntPtr h = Win(a[1]); ShowWindow(h, 5); INPUT[] none = new INPUT[1]; SendInput(1, none, 40); bool ok = SetForegroundWindow(h); return "shown, SetForegroundWindow said " + ok + ", the front is then " + (GetForegroundWindow() == h ? "that window" : "another one"); }
       case "aside": ShowWindow(Win(a[1]), 7); return "ok";
+      case "raise": SetWindowPos(Win(a[1]), IntPtr.Zero, 0, 0, 0, 0, 0x13); return "ok";
       case "client": { PT p = new PT(); ClientToScreen(Win(a[1]), ref p); return p.X + " " + p.Y; }
       case "place": { IntPtr h = Win(a[1]); if (IsIconic(h) || IsZoomed(h)) ShowWindow(h, 4); SetWindowPos(h, IntPtr.Zero, int.Parse(a[2]), int.Parse(a[3]), int.Parse(a[4]), int.Parse(a[5]), 0x14); return "ok"; }
       case "keys": foreach (char c in rest) { short v = VkKeyScanW(c); if (v == -1) throw new Exception("no key for " + c); Tap(v & 0xff, (v & 0x100) != 0, false); Thread.Sleep(22); } return "ok";
