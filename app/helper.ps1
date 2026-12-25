@@ -286,7 +286,7 @@ public static class Sound {
   [ComImport, Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISession {
     [PreserveSig] int GetState(out int s); [PreserveSig] int GetDisplayName(out IntPtr n); [PreserveSig] int SetDisplayName(IntPtr n, IntPtr c); [PreserveSig] int GetIconPath(out IntPtr p); [PreserveSig] int SetIconPath(IntPtr p, IntPtr c);
     [PreserveSig] int GetGroupingParam(out Guid g); [PreserveSig] int SetGroupingParam(IntPtr g, IntPtr c); [PreserveSig] int RegisterAudioSessionNotification(IntPtr n); [PreserveSig] int UnregisterAudioSessionNotification(IntPtr n);
-    [PreserveSig] int GetSessionIdentifier(out IntPtr s); [PreserveSig] int GetSessionInstanceIdentifier(out IntPtr s); [PreserveSig] int GetProcessId(out uint pid); }
+    [PreserveSig] int GetSessionIdentifier(out IntPtr s); [PreserveSig] int GetSessionInstanceIdentifier(out IntPtr s); [PreserveSig] int GetProcessId(out uint pid); [PreserveSig] int IsSystemSounds(); [PreserveSig] int SetDuckingPreference(int optOut); }
   [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IMeter { [PreserveSig] int GetPeakValue(out float v); }
 
   static volatile bool on; static volatile float now; static volatile int heardAt; static volatile int[] pids = new int[0]; static Thread run; static readonly object gate = new object();
@@ -303,6 +303,19 @@ public static class Sound {
       for (int j = 0; j < m; j++) { object c; uint pid; if (s.GetSession(j, out c) != 0) continue; ISession e = c as ISession; if (e == null || e.GetProcessId(out pid) < 0 || Array.IndexOf(who, (int)pid) < 0) continue; IMeter p = c as IMeter; if (p != null) all.Add(p); }
     }
     return all;
+  }
+  // Windows turns other sounds down while someone talks, and this app's own chimes with them. This asks it to leave them alone. Says how many it could set, and the last answer.
+  public static string Loud(int[] who) {
+    int set = 0, last = 0;
+    try {
+      IDevices d = (IDevices)new Devices(); IDeviceList l; uint n; if (d.EnumAudioEndpoints(0, 1, out l) != 0 || l.GetCount(out n) != 0) return "no list";
+      for (uint i = 0; i < n; i++) {
+        IDevice one; object o; Guid id = typeof(ISessions).GUID; ISessionList s; int m;
+        if (l.Item(i, out one) != 0 || one.Activate(ref id, 23, IntPtr.Zero, out o) != 0 || ((ISessions)o).GetSessionEnumerator(out s) != 0 || s.GetCount(out m) != 0) continue;
+        for (int j = 0; j < m; j++) { object c; uint pid; if (s.GetSession(j, out c) != 0) continue; ISession e = c as ISession; if (e == null || e.GetProcessId(out pid) < 0 || Array.IndexOf(who, (int)pid) < 0) continue; last = e.SetDuckingPreference(1); if (last == 0) set++; }
+      }
+    } catch (Exception x) { return x.GetType().Name; }
+    return set + ", 0x" + last.ToString("X");
   }
   public static int Streams(int[] who) { try { return Find(who).Count; } catch { return -1; } }
   static void Run() {
@@ -324,7 +337,8 @@ public static class Sound {
 // The small pop-up: a dark bar that never takes the keyboard away from what you are doing, unless you type in it.
 public static class Bar {
   static readonly object gate = new object();
-  static string you = "", claude = "", state = "listen", hint = ""; static bool guess, want, fromStart; static float level, shownLevel, left = -1;
+  static string you = "", claude = "", state = "listen", hint = ""; static bool guess, want, fromStart, all;   // all: everything you typed is selected (Ctrl+A)
+  static float level, shownLevel, left = -1;
   static BarForm form; static string clicked = "", typed = "", moved = ""; static IntPtr handle; static bool cancel; static float see = .7f, big = 1f; static bool placedByHand, fromTop; static int spotX, spotY, scroll;
   public const int W = 640;
   static volatile bool light;   // the colours: each one for dark, and for light
@@ -347,7 +361,7 @@ public static class Bar {
   }
   // state: open (waking Claude), listen, think, answer, ask, missed, note (a message from the app), place (being moved),
   // type (it has the keyboard and waits for Enter), done (the answer is there; typing starts a new question), over (closed, but the mouse is still on it)
-  public static void Show() { Start(); lock (gate) { you = claude = hint = ""; state = "listen"; guess = false; want = true; cancel = false; clicked = typed = ""; left = -1; scroll = 0; fromStart = false; } }
+  public static void Show() { Start(); lock (gate) { all = false; you = claude = hint = ""; state = "listen"; guess = false; want = true; cancel = false; clicked = typed = ""; left = -1; scroll = 0; fromStart = false; } }
   public static void Hide() { lock (gate) { want = false; left = -1; } }
   public static bool Showing { get { lock (gate) return want; } }
   public static string TakeText() { lock (gate) { string t = typed; typed = ""; return t; } }
@@ -357,9 +371,10 @@ public static class Bar {
   public static bool Draft { get { lock (gate) return state == "type" && you.Trim().Length > 0; } }
   public static void Quiet() { Start(); lock (gate) { want = false; cancel = false; clicked = typed = ""; left = -1; } }   // for the modes without the pop-up: forget an X from before
   static void Key(string add, bool back, bool wordBack) { lock (gate) { keyAt = Environment.TickCount;
+    if (all && state == "type") { all = false; you = back || wordBack ? "" : add; return; } all = false;
     if (state == "done") { you = claude = hint = ""; scroll = 0; state = "type"; } if (state != "type") return;
     if (wordBack) { string t = you.TrimEnd(); int i = t.LastIndexOf(' '); you = i < 0 ? "" : t.Substring(0, i + 1); } else if (back) { if (you.Length > 0) you = you.Substring(0, you.Length - 1); } else if (you.Length < 4000) you += add; } }
-  public static void You(string t, bool isGuess) { lock (gate) { you = t; guess = isGuess; claude = ""; scroll = 0; fromStart = false; } }
+  public static void You(string t, bool isGuess) { lock (gate) { all = false; you = t; guess = isGuess; claude = ""; scroll = 0; fromStart = false; } }
   public static void Claude(string t) { lock (gate) claude = t; }
   public static void FromStart() { lock (gate) fromStart = true; }   // show a long answer from its first line
   public static void State(string s) { lock (gate) { state = s; if (s != "listen" && s != "done") left = -1; } }
@@ -401,7 +416,7 @@ public static class Bar {
     }
     return lines;
   }
-  public class View { public string You = "", Claude = "", State = "listen", Hint = ""; public bool Guess, FromStart; public float Level, Scale = 1, Left = -1; public double Time; public int Scroll, Room = 9; public Rectangle Close, Open; public int More; }
+  public class View { public string You = "", Claude = "", State = "listen", Hint = ""; public bool Guess, FromStart, All; public float Level, Scale = 1, Left = -1; public double Time; public int Scroll, Room = 9; public Rectangle Close, Open; public int More; }
   // Draws the whole bar.
   public static Bitmap Draw(View v) {
     float k = v.Scale, w = W * k, pad = 20 * k, leftPad = 62 * k, right = 92 * k, lh = 25 * k; string state = v.State;
@@ -428,7 +443,7 @@ public static class Bar {
         }
         if (state == "type" && v.Time % 1.06 < .56) { string last = v.You.Length > 0 && a.Count > 0 ? a[a.Count - 1] : ""; float cx = leftPad + (last.Length > 0 ? m.MeasureString(last, f, 100000, sf).Width + 2 * k : -3 * k), cy0 = 30 * k + (a.Count - 1) * lh; using (Pen p = new Pen(rose, 1.8f * k)) g.DrawLine(p, cx, cy0 - 11 * k, cx, cy0 + 10 * k); }
         float y = 30 * k - 11.5f * k; Color ink = state == "ask" || state == "note" ? Tone(0xFFFFFF, 0x2A1833) : v.You.Length == 0 ? Tone(0xD2C2E2, 0x6B5676) : v.Guess ? Tone(0xC6B5D8, 0x75607F) : Tone(0xFFFFFF, 0x2A1833);
-        using (SolidBrush s = new SolidBrush(ink)) foreach (string l in a) { g.DrawString(l, f, s, leftPad, y, sf); y += lh; }
+        using (SolidBrush s = new SolidBrush(ink)) using (SolidBrush mark = new SolidBrush(Tone(0x76589A, 0xDCC8E6))) foreach (string l in a) { if (v.All && state == "type") g.FillRectangle(mark, leftPad - 2 * k, y - 1 * k, m.MeasureString(l, f, 100000, sf).Width + 4 * k, lh); g.DrawString(l, f, s, leftPad, y, sf); y += lh; }
         if (b.Count > 0) {
           y += 5 * k; using (Pen p = new Pen(Tone(0x573F72, 0xE0D2E6), k)) g.DrawLine(p, leftPad, y, w - pad, y); y += 9 * k;
           using (SolidBrush s = new SolidBrush(Tone(0xEBE0F0, 0x3B2646))) foreach (string l in b) { g.DrawString(l, f, s, leftPad, y, sf); y += lh; }
@@ -459,8 +474,12 @@ public static class Bar {
     protected override void OnKeyPress(KeyPressEventArgs e) { if (e.KeyChar >= ' ' && e.KeyChar != 127) Key(e.KeyChar.ToString(), false, false); e.Handled = true; }
     protected override void OnKeyDown(KeyEventArgs e) {
       if (e.KeyCode == Keys.Back) Key("", !e.Control, e.Control);
+      else if (e.KeyCode == Keys.Delete) { bool a; lock (gate) a = all; if (a) Key("", true, false); }
+      else if (e.Control && e.KeyCode == Keys.A) { lock (gate) { keyAt = Environment.TickCount; all = state == "type" && you.Length > 0; } }
+      else if (e.Control && (e.KeyCode == Keys.C || e.KeyCode == Keys.X)) { string t = ""; lock (gate) if (all) t = you; if (t.Length > 0) { try { Clipboard.SetText(t); } catch { } if (e.KeyCode == Keys.X) Key("", true, false); } }
+      else if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Right || e.KeyCode == Keys.Home || e.KeyCode == Keys.End) { lock (gate) all = false; }
       else if (e.KeyCode == Keys.Escape) Gone();
-      else if (e.KeyCode == Keys.Enter) { lock (gate) if (state == "type" && you.Trim().Length > 0) { typed = you.Trim(); you = typed; state = "think"; } }
+      else if (e.KeyCode == Keys.Enter) { lock (gate) if (state == "type" && you.Trim().Length > 0) { typed = you.Trim(); you = typed; state = "think"; all = false; } }
       else if (e.Control && e.KeyCode == Keys.V) { try { Key(Clipboard.GetText().Replace("\r", "").Replace("\n", " "), false, false); } catch { } }
       else return; e.Handled = true; e.SuppressKeyPress = true;
     }
@@ -487,7 +506,7 @@ public static class Bar {
     protected override void OnMouseWheel(MouseEventArgs e) { lock (gate) { int s = scroll + (e.Delta > 0 ? 2 : -2) * (fromStart ? -1 : 1); scroll = Math.Max(0, Math.Min(more, s)); } }
     Size last;
     void Step() {
-      View v = new View(); bool w; float l; bool hand, top; int sx, sy; float grow; lock (gate) { v.You = you; v.Claude = claude; v.State = state; v.Guess = guess; v.Hint = hint; v.Left = left; v.Scroll = scroll; v.FromStart = fromStart; w = want; l = state == "answer" ? Math.Min(1, Sound.Now * 2.2f) : level; hand = placedByHand; top = fromTop; sx = spotX; sy = spotY; grow = big; }
+      View v = new View(); bool w; float l; bool hand, top; int sx, sy; float grow; lock (gate) { v.You = you; v.Claude = claude; v.State = state; v.Guess = guess; v.Hint = hint; v.Left = left; v.Scroll = scroll; v.FromStart = fromStart; v.All = all; w = want; l = state == "answer" ? Math.Min(1, Sound.Now * 2.2f) : level; hand = placedByHand; top = fromTop; sx = spotX; sy = spotY; grow = big; }
       // it stays while the mouse is on it, so an answer never disappears under your eyes; the X always closes it at once
       bool over = Visible && alpha > 0 && new Rectangle(at, last).Contains(Cursor.Position); if (!over || w) overSince = 0; else if (overSince == 0) overSince = Environment.TickCount;
       bool stay = !w && over && !Cancelled && Environment.TickCount - overSince < 120000 && (v.Claude.Length > 0 || v.State == "over"); if (stay) { v.State = "over"; v.Left = -1; v.Hint = "Move the mouse away to close"; }
@@ -892,6 +911,7 @@ function Left-It($t) { # Claude is in view and you went to another chat in it: w
   if ((Page-Url $t.h) -eq $script:lastChat) { $t.left = 0; return $false }; if (-not $t.left) { $t.left = Now; $s.home = ''; $s.draft = '' }; return $true
 }
 function Mind-Chat($t, $now) { if (-not $t.kept -and $now - $t.keptAt -gt 500) { $t.keptAt = $now; $t.kept = Remember $t.h } }   # as soon as there is a chat, not only at the end
+$loud = ''; function Keep-Loud { try { $r = [Sound]::Loud(@(Get-Process -Name 'Hey Claude' -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.Id })) } catch { $r = 'failed' }; if ($r -ne $script:loud) { $script:loud = $r; Say 'note' ('chimes kept at full volume: ' + $r) } }
 function Begin-Voice($mode, $view, $skipFull, $pad) {
   if ($skipFull) { $f = [Hc]::FullScreen(); if ($f) { Say 'skip' $f.Trim(); return } }
   Say 'go' ''; $c = [Diagnostics.Stopwatch]::StartNew(); $full = $view -eq 'full'
@@ -919,7 +939,7 @@ function Begin-Voice($mode, $view, $skipFull, $pad) {
   if ($got.how -eq 'on' -or $got.how -eq 'pressed') { $script:hot = $true }
   if (Quit) { [void][Bar]::TakeClick(); [void](Hang-Up $h); Say 'ended' 'closed before it started'; Stage-Off $false; return }
   if ($got.how -ne 'on') { $m = Limit-Seen $h; [Bar]::Hide(); Stage-Off $false; if ($m) { Limited $m } else { Say $got.how $got.names }; return }
-  if (-not $full) { Start-Sleep -Milliseconds $pad }                # the button changes before Claude really hears anything
+  Keep-Loud; Start-Sleep -Milliseconds $pad                # the button changes before Claude really hears anything
   $script:talk = New-Talk $h $view; [Sound]::Follow(@(Claude-Ids)); [Bar]::State('listen'); if ($mode -ne 'new' -and $script:lost) { [Bar]::Hint('I could not open your last chat, so this is a new one') }
   Say 'ok' ([string]$c.ElapsedMilliseconds + ' ms'); Say 'note' ('voice buttons: ' + $got.names)
 }
@@ -1098,12 +1118,18 @@ function Send-Typed($text) {
   Say 'nosend' ("$why; box found: $([bool]$(if ($h) { Find-Box $h })); page: $page; words in box: $in; buttons: $names")
   $t.busy = $false; $t.at = Now; [Bar]::Claude('That did not send. Press the arrow to open Claude, or type it again.'); [Bar]::State('done')   # stays in the pop-up
 }
+# Nothing on the way from Claude, and no key pressed for a while: the pop-up closes, empty or with half a sentence in it. The line runs out over the last part.
+$typeWait = 30000
+function Idle-Typing($t) {
+  $idle = [Math]::Min([double][Bar]::SinceKey, (Now) - $t.at); [Bar]::Left($(if ($idle -gt 12000) { 1 - ($idle - 12000) / ($typeWait - 12000) } else { -1 }))
+  if ($idle -gt $typeWait) { End-Talk 'nothing typed for a while'; return $true }; return $false
+}
 function Follow-Typed {
   $t = $script:talk; $click = [Bar]::TakeClick(); $now = Now
   if ($click -eq 'stop') { End-Talk 'closed'; return }
   if ($click -eq 'open') { $h = $t.h; $script:talk = $null; if ($t.sent -and -not $t.kept) { $script:watch = @{ h = $h; until = (Now) + 20000; next = Now } }; [Bar]::Hide(); Say 'ended' 'opened in full'; if ($script:stage) { Stage-Off $true } elseif ($h -ne [IntPtr]::Zero) { [void][Hc]::Front($h) } else { Begin-Typing $t.mode 'full' $false }; return }
   $text = [Bar]::TakeText(); if ($text) { Send-Typed $text; return }
-  if ($t.h -eq [IntPtr]::Zero -or -not $t.sent) { if ($script:stage) { Mind-Front $t.at }; return }
+  if ($t.h -eq [IntPtr]::Zero -or -not $t.sent) { if ($script:stage) { Mind-Front $t.at }; [void](Idle-Typing $t); return }
   Mind-Front $t.sent
   if (Left-It $t) { if ((Now) - $t.left -gt 4000 -and -not [Bar]::Draft) { End-Talk 'you went to another chat in Claude' }; return }
   try { $r = Read-Chat $t.h } catch { if (++$t.miss -gt 10 -and -not [Bar]::Draft) { End-Talk 'Claude closed' }; return }
@@ -1120,8 +1146,8 @@ function Follow-Typed {
     return
   }
   if ($t.ask) { return }
-  # you are writing: nothing closes it, however long you take
-  if ([Bar]::Draft) { $t.at = $now; [Bar]::Left(-1); return }; $k = [Bar]::SinceKey; if ($k -lt $now - $t.at) { $t.at = $now - $k }
+  # half a reply: it waits for you, but not for ever
+  if ([Bar]::Draft) { [void](Idle-Typing $t); return }; $k = [Bar]::SinceKey; if ($k -lt $now - $t.at) { $t.at = $now - $k }
   # time to read it, then it goes away; the mouse on it keeps it there
   $limit = [Math]::Min(75000, 7000 + $hangAfter + $t.reply.Length * 45); $idle = $now - $t.at; [Bar]::Left($(if ($idle -gt 1500) { 1 - $idle / $limit } else { -1 }))
   if ($idle -gt $limit) { End-Talk 'nothing going on' }

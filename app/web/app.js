@@ -46,7 +46,7 @@ const clock = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute:
 
 const say = (mode, text) => { root.classList.toggle('live', mode === 'live'); root.classList.toggle('bad', mode === 'bad'); $('stateText').textContent = text; };
 let heardTimer; const heard = () => { root.classList.add('heard'); clearTimeout(heardTimer); heardTimer = setTimeout(() => root.classList.remove('heard'), 1800); };
-const VERSION = '4.0', BUILT = '2026-12-24';
+const VERSION = '4.1', BUILT = '2026-12-24';
 let errors = []; try { errors = JSON.parse(localStorage.getItem(KEY + '-errors')) || []; } catch {}
 const error = (code, text) => { errors.push({ code, text, at: new Date().toLocaleString(), v: VERSION }); errors = errors.slice(-12); try { localStorage.setItem(KEY + '-errors', JSON.stringify(errors)); } catch {} paintErrors(); };
 const paintErrors = () => { const e = errors.at(-1); $('version').textContent = 'Version ' + VERSION + ' for Windows'; $('updatesNow').textContent = VERSION; $('lastError').textContent = e ? 'Last error: ' + e.code + ', ' + e.at : 'No errors so far'; $('clear').hidden = !e; };
@@ -99,12 +99,21 @@ let mode = { show: 'bar', type: false };   // what the current "Hey Claude" is d
 let desk, live = false, starting = false, busyAt = 0, talking = ''; // talking: 'voice' or 'typed' while the pop-up or background conversation runs
 
 // ---- chime ----
-let bell; const chime = (notes = [[659.3, 0], [987.8, .09]]) => {
-  if (!set.chime) return;
-  try {
-    bell = bell || new AudioContext(); bell.resume(); const t = bell.currentTime + .01;
-    notes.forEach(([f, d]) => { const o = bell.createOscillator(), g = bell.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(.14, t + d + .012); g.gain.exponentialRampToValueAtTime(.0008, t + d + .34); o.connect(g).connect(bell.destination); o.start(t + d); o.stop(t + d + .36); });
-  } catch {}
+// Two sounds that cannot be mixed up: one soft low note when it heard you, and the bright rising one when you can talk.
+const LOW = [[392, 0]], READY = [[659.3, 0], [987.8, .1]];
+const chime = async (notes = READY) => {
+  if (!set.chime) return; const name = notes === LOW ? 'low chime' : 'go-ahead chime', loud = notes === LOW ? .08 : .3; let b;
+  try { // a new player each time: an old one can go silent when another program opens the microphone
+    b = new AudioContext({ latencyHint: 'interactive' }); await Promise.race([b.resume(), wait(500)]); const t = b.currentTime + .04;
+    for (const [f, d] of notes) { const o = b.createOscillator(), g = b.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(loud, t + d + .012); g.gain.exponentialRampToValueAtTime(.0008, t + d + .42); o.connect(g).connect(b.destination); o.start(t + d); o.stop(t + d + .44); }
+    await wait(700); const ran = b.currentTime - t; note(name + (ran > .4 ? ' played' : ' DID NOT PLAY (' + b.state + ', ' + ran.toFixed(2) + ' s), trying it another way')); if (ran <= .4) await plainChime(notes, loud);
+  } catch (e) { note(name + ': ' + e.message); plainChime(notes, loud).catch(() => {}); } finally { b?.close().catch(() => {}); }
+};
+const plainChime = async (notes, loud) => { // the same sound as a small file, for when the player does not run
+  const R = 22050, n = Math.round(R * .6), v = new DataView(new ArrayBuffer(44 + n * 2)), put = (at, s) => { for (let i = 0; i < s.length; i++) v.setUint8(at + i, s.charCodeAt(i)); };
+  put(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); put(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, R, true); v.setUint32(28, R * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); put(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) { let s = 0; for (const [f, d] of notes) { const t = i / R - d; if (t > 0) s += loud * Math.min(1, t / .012) * Math.exp(-t * 14) * Math.sin(2 * Math.PI * f * t); } v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s)) * 32000, true); }
+  const u = URL.createObjectURL(new Blob([v.buffer], { type: 'audio/wav' })); try { await new Audio(u).play(); await wait(900); } finally { URL.revokeObjectURL(u); }
 };
 
 // ---- the Windows helper: works Claude's window and shows the pop-up ----
@@ -141,8 +150,8 @@ const answer = (tag, text, ready) => {
   if (tag === 'ended') { busyAt = 0; talking = ''; write(false); settle(); return; }
   if (tag === 'limit') { outOf(text); return; }
   if (tag === 'startup') { startupReply?.(text); return; }
-  const waits = mode.show !== 'full' && !mode.type;   // pop-up and background: a low note now, the real chime when Claude can hear
-  if (tag === 'go') { busyAt = Date.now(); waits ? chime([[440, 0]]) : chime(); heard(); return; }
+  const waits = !mode.type;   // talking: a soft low note now, the go-ahead chime when Claude can hear
+  if (tag === 'go') { busyAt = Date.now(); waits ? chime(LOW) : chime(); heard(); return; }
   if (tag === 'note') return;
   if (tag === 'check') { const [name, ok, more] = text.split('|'); result(name, ok === 'ok', more); return; }
   if (tag === 'checked') { checkDone?.(); return; }
