@@ -13,7 +13,7 @@ $('auto').onchange = e => hey.call('update-auto', e.target.checked);
 $('upd').onclick = () => { if (ready) hey.call('update-apply'); else hey.call('update-check'); };
 // It restarts by itself only when nothing is going on: no conversation, no voice lesson, no check running, for half a minute.
 let calm = 0; setInterval(() => {
-  const busy = !/^(Listening|Used up for now|Paused|Needs your OK|Not listening|No microphone.*)$/.test($('stateText').textContent) || !$('lesson').hidden || $('test').disabled || !document.hidden && document.hasFocus();
+  const busy = !/^(Listening|Paused|Needs your OK|Not listening|No microphone.*)$/.test($('stateText').textContent) || !$('lesson').hidden || $('test').disabled || !document.hidden && document.hasFocus();
   calm = busy ? 0 : calm + 1; if (ready && calm >= 6 && $('auto').checked) { ready = false; hey.call('update-apply'); }
 }, 5000);
 }

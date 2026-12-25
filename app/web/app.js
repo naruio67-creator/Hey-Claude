@@ -40,7 +40,7 @@ const clock = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute:
 
 const say = (mode, text) => { root.classList.toggle('live', mode === 'live'); root.classList.toggle('bad', mode === 'bad'); $('stateText').textContent = text; };
 let heardTimer; const heard = () => { root.classList.add('heard'); clearTimeout(heardTimer); heardTimer = setTimeout(() => root.classList.remove('heard'), 1800); };
-const VERSION = '4.0', BUILT = '2026-12-24';
+const VERSION = '3.3', BUILT = '2026-12-24';
 let errors = []; try { errors = JSON.parse(localStorage.getItem(KEY + '-errors')) || []; } catch {}
 const error = (code, text) => { errors.push({ code, text, at: new Date().toLocaleString(), v: VERSION }); errors = errors.slice(-12); try { localStorage.setItem(KEY + '-errors', JSON.stringify(errors)); } catch {} paintErrors(); };
 const paintErrors = () => { const e = errors.at(-1); $('version').textContent = 'Version ' + VERSION + ' for Windows'; $('lastError').textContent = e ? 'Last error: ' + e.code + ', ' + e.at : 'No errors so far'; $('clear').hidden = !e; };
@@ -83,9 +83,8 @@ $('forget').onclick = () => { recent = []; keepRecent(); paintRecent(); };
 // ---- icon: two tall sound bars and a short one, which also make an H ----
 const icon = on => {
   const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
-  const lamp = g.createLinearGradient(0, 8, 0, 248); lamp.addColorStop(0, '#ffe08a'); lamp.addColorStop(1, '#ffc93c');
-  g.fillStyle = on ? lamp : '#7690a5'; g.beginPath(); g.roundRect(8, 8, 240, 240, 58); g.fill();
-  g.fillStyle = on ? '#241b05' : '#152635'; for (const [x, y, h] of [[48, 58, 140], [109, 102, 52], [170, 58, 140]]) { g.beginPath(); g.roundRect(x, y, 38, h, 19); g.fill(); }
+  g.fillStyle = on ? '#ff8fa3' : '#8f7aa8'; g.beginPath(); g.roundRect(8, 8, 240, 240, 56); g.fill();
+  g.fillStyle = '#1a0f1f'; for (const [x, y, h] of [[60, 52, 152], [109, 104, 48], [158, 52, 152]]) { g.beginPath(); g.roundRect(x, y, 38, h, 19); g.fill(); }
   return c.toDataURL('image/png');
 };
 
@@ -160,7 +159,7 @@ const answer = (tag, text, ready) => {
   if (tag === 'nowindow') trouble('HC-08|I could not find Claude. Get the Claude app from claude.com/download, sign in, then try again.');
   if (tag === 'error') trouble('HC-10|Something went wrong while opening Claude.');
 };
-const settle = () => { $('say').textContent = live ? (talking === 'voice' ? 'Say "That\'s all" when you are done.' : talking ? 'Press the X on the pop-up when you are done.' : outUntil() ? 'Claude is used up until ' + outTime() + '. I stay quiet until then.' : 'Say "Hey Claude"' + about()) : root.classList.contains('bad') ? '' : 'Press the button and it starts listening.'; root.classList.toggle('out', live && !talking && !!outUntil()); if (live) say('live', talking === 'voice' ? 'Talking with Claude' : talking ? 'Waiting for you to type' : outUntil() ? 'Used up for now' : 'Listening'); $('try').textContent = talking ? 'Stop' : set.type ? 'Open it now' : 'Start talking now'; };
+const settle = () => { $('say').textContent = live ? (talking === 'voice' ? 'Say "That\'s all" when you are done.' : talking ? 'Press the X on the pop-up when you are done.' : outUntil() ? 'Claude is used up until ' + outTime() + '. I stay quiet until then.' : 'Say "Hey Claude"' + about()) : root.classList.contains('bad') ? '' : 'Press the button and it starts listening.'; if (live) say('live', talking === 'voice' ? 'Talking with Claude' : talking ? 'Waiting for you to type' : 'Listening'); $('try').textContent = talking ? 'Stop' : set.type ? 'Open it now' : 'Start talking now'; };
 const write = on => worker?.postMessage({ type: 'write', on });
 const look = () => 'look ' + (set.solid / 100).toFixed(2) + ' ' + (set.size / 100).toFixed(2) + ' ' + (isLight() ? 'light' : 'dark');
 const tell = line => helper?.c.stdin.write(line + '\n').catch(() => {});
@@ -352,7 +351,7 @@ $('test').onclick = async () => {
       if (up) { const end = new Promise(ok => { checkDone = ok; }); tell('check'); await Promise.race([end, wait(75000)]); } }
   } catch (e) { note(e.message); result('error', false, e.message); }
   checkDone = null; checking = false; b.disabled = false; b.textContent = 'Check everything'; const bad = $('results').querySelectorAll('.bad').length, li = document.createElement('li'); li.style.display = 'block';
-  li.textContent = bad ? 'Press Copy report, and send it to whoever gave you this app.' : 'Everything works.'; $('results').append(li); li.scrollIntoView({ block: 'nearest' }); settle(); if (!live) say('', 'Paused');
+  li.textContent = bad ? 'Press Copy report below, and send it to whoever gave you this app.' : 'Everything works.'; $('results').append(li); li.scrollIntoView({ block: 'nearest' }); settle(); if (!live) say('', 'Paused');
 };
 
 // ---- window, tray and controls ----
@@ -403,7 +402,7 @@ const boot = async () => {
     return offer(st);
   }
   desk.app.dock.setIcon(icon(true)).catch(() => {});
-  desk.window.setOptions({ width: 900, height: 700, minWidth: 340, minHeight: 480, backgroundColor: '#152635' }).then(async r => { if (r.reloading || set.wide) return; if (innerWidth < 780) await desk.window.place({ anchor: 'center', width: 900, height: 700 }); set.wide = true; keep(); }).catch(e => note('size: ' + e.message));   // once: from then on the size is the person's own
+  desk.window.setOptions({ width: 900, height: 700, minWidth: 340, minHeight: 480, backgroundColor: '#170d1c' }).then(async r => { if (r.reloading || set.wide) return; if (innerWidth < 780) await desk.window.place({ anchor: 'center', width: 900, height: 700 }); set.wide = true; keep(); }).catch(e => note('size: ' + e.message));   // once: from then on the size is the person's own
   if (await desk.os.platform().catch(() => '') !== 'win32') { say('bad', 'Windows only'); $('say').textContent = 'This app is made for Windows.'; return; }
   // stopped last time while it was listening, with no sign of a normal close?
   if (set.on && before.length && Date.now() - aliveAt > 90000 && !before.slice(-4).some(l => /closed or reloaded|paused/.test(l))) error('HC-11', 'The app stopped by itself or the PC was shut off; ' + before.at(-1));

@@ -5,387 +5,228 @@
 <title>Hey Claude</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-/* Radio Canada and Radio Canada Big: SIL Open Font License 1.1, see fonts/OFL-*.txt */
-@font-face{font-family:"Radio Canada";font-weight:300 700;font-display:block;src:url(fonts/radio-canada-latin-ext.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
-@font-face{font-family:"Radio Canada";font-weight:300 700;font-display:block;src:url(fonts/radio-canada-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-@font-face{font-family:"Radio Canada Big";font-weight:400 700;font-display:block;src:url(fonts/radio-canada-big-latin-ext.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
-@font-face{font-family:"Radio Canada Big";font-weight:400 700;font-display:block;src:url(fonts/radio-canada-big-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-
-/* One rule for the whole app: lit is on, dark is off. Yellow means it hears you, or that a choice is switched on. Nothing else is yellow. */
-:root{color-scheme:dark;--ground:#152635;--tile:#1f3548;--flat:#1b2f41;--up:#2a465c;--key:#2d495f;--well:#0e1b27;--line:#2b465c;--ink:#f4f8fb;--soft:#b6c9d8;--lamp:linear-gradient(#ffdc80,#fbc540);--on:#241b05;--on2:#4d3d10;--paddle:#7d98ad;--glow:#ffd257;--bad:#ff8a8a;--badink:#3a0a0e;--good:#8fe3b4;--scr:#0e1b27;--dim:#6f8ca3;--glass:19 36 51;--edge:rgb(111 140 163/.55);--head:rgb(255 255 255/.08);--said:#c6d6e2;--claude:#e6f0f7;--claudebar:#17324a}
-:root[data-theme=light]{color-scheme:light;--lamp:linear-gradient(#ffe08a,#ffc93c);--ground:#e1ebf2;--tile:#fff;--flat:#ecf3f7;--up:#fff;--key:#dfe9f0;--well:#cad9e4;--line:#c6d5e0;--ink:#12273a;--soft:#476076;--paddle:#fff;--glow:#8a6000;--bad:#bf2438;--badink:#fff;--good:#146c41;--scr:#d5e2ec;--dim:#7d96aa;--glass:248 251 253;--edge:rgb(143 166 184/.8);--head:rgb(16 34 47/.055);--said:#46596a;--claude:#1f3b52;--claudebar:#fff}
+@font-face{font-family:Inter;font-weight:100 900;font-display:block;src:url(fonts/inter-latin-ext.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0}
+@font-face{font-family:Inter;font-weight:100 900;font-display:block;src:url(fonts/inter-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Inter Tight";font-weight:100 900;font-display:block;src:url(fonts/inter-tight-latin-ext.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0}
+@font-face{font-family:"Inter Tight";font-weight:100 900;font-display:block;src:url(fonts/inter-tight-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+:root{color-scheme:dark;--ground:#170d1c;--card:#261a2d;--card2:#33243b;--line:#3d2c46;--sel:#5e4768;--ink:#fff;--soft:#d3c4db;--dusk:#a893b4;--rose:#ff8fa3;--deep:#2a0d17;--good:#8fe0b0;--tabs:#1d1123;--glass:30 18 36;--edge:#543e5e;--said:#ebe0f0;--nav:220px}
+:root[data-theme=light]{color-scheme:light;--ground:#f5eff8;--card:#fff;--card2:#eee4f2;--line:#dfd2e5;--sel:#e2d0ea;--ink:#2a1833;--soft:#533f5e;--dusk:#6f5a79;--rose:#c93a5e;--deep:#fff;--good:#1d7a4a;--tabs:#fff;--glass:253 250 254;--edge:#cdbbd5;--said:#3b2646}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
-body{margin:0;background:var(--ground);color:var(--ink);font:400 17px/1.4 "Radio Canada","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--ground);color:var(--ink);font:16px/1.45 Inter,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;overflow:hidden;user-select:none}
 button,select,input,textarea{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none;padding:0}
-h1,h2,p,dl,dt,dd,ul,ol,fieldset{margin:0;padding:0;border:0;list-style:none}
+h1,h2,p,dl,dd,ul,ol{margin:0;padding:0;list-style:none}
 [hidden]{display:none!important}
-b,h2,.btn,.link,dt,.name{font-weight:600}
-small{display:block;color:var(--soft);font-size:15px;line-height:1.3;font-weight:400}
-svg{flex:none;display:block}
-:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+:focus-visible{outline:2px solid var(--rose);outline-offset:3px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-/* the frame: the menu at the side when it is wide, along the bottom when it is narrow */
-#app{height:100%;display:grid;grid-template-columns:108px minmax(0,1fr)}
-#nav{display:flex;flex-direction:column;gap:6px;padding:16px 0 16px 16px}
-#nav button{display:grid;justify-items:center;align-content:center;gap:5px;height:74px;border-radius:18px;font-size:14.5px;font-weight:600;line-height:1.2;color:var(--soft);transition:background .15s}
-#nav button:hover{color:var(--ink)}
-#nav [aria-current=page]{background:var(--tile);color:var(--ink)}
-#nav svg{width:27px;height:27px;fill:currentColor}
-#nav[hidden]~#screens{grid-column:1/-1;padding-left:20px}
-#screens{overflow:auto;padding:16px 20px 16px 16px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
-.screen{max-width:900px;margin:0 auto}
-.screen[data-on]{animation:in .16s ease-out}
-@keyframes in{from{opacity:0}}
-header{display:flex;align-items:center;justify-content:space-between;gap:20px;min-height:56px;margin:0 0 14px 4px}
-h2{font-family:"Radio Canada Big","Radio Canada","Segoe UI",sans-serif;font-size:38px;line-height:1.1;font-weight:700;letter-spacing:-.022em}
+/* the frame: a menu on the left when it is wide, tabs along the bottom when it is narrow */
+#app{height:100%;display:grid;grid-template-columns:var(--nav) 1fr}
+#nav{padding:22px 14px;display:flex;flex-direction:column;gap:4px;border-right:1px solid var(--line)}
+#nav button{display:flex;align-items:center;gap:12px;min-height:46px;padding:0 14px;border-radius:12px;color:var(--soft);font-weight:500;text-align:left}
+#nav button:hover{background:var(--card)}
+#nav [aria-current=page]{background:var(--card2);color:var(--ink)}
+#nav svg{width:24px;height:24px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#nav [aria-current=page] svg{color:var(--rose)}
+#screens{overflow:auto;padding:26px 32px 30px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.screen{max-width:700px;margin:auto}
+.screen[data-on]{animation:in .18s ease-out}
+@keyframes in{from{opacity:0;transform:translateY(6px)}}
+h2{font-family:"Inter Tight","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;font-size:32px;line-height:1.15;font-weight:600;letter-spacing:-.02em;margin-bottom:18px}
 
-/* tiles: things you press */
-.tile{display:flex;align-items:center;gap:14px;min-height:76px;padding:10px 14px 10px 18px;border-radius:18px;background:var(--tile)}
-.tile>span,.tile>div{flex:1}
-label.tile{cursor:pointer}
-.name{display:block;font-size:17px;line-height:1.25}
-.name+small{margin-top:2px}
-.stack{display:block;padding:14px 18px 16px}
-.stack label{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:10px}
-.stack small{margin-top:8px}
-.btn{min-height:52px;border-radius:16px;padding:8px 10px;background:var(--tile);font-size:16.5px;line-height:1.2;flex:1 1 140px;transition:filter .15s,scale .1s}
-.tile .btn,.notice .btn{background:var(--key);min-height:46px;border-radius:14px}
-.tile>.btn{flex:none;padding:8px 18px}
-.btn:hover{filter:brightness(1.12)}
-:root[data-theme=light] .btn:hover{filter:brightness(.96)}
-.btn:active{scale:.98}
-.btn:disabled{opacity:.55;cursor:default;filter:none}
-.btn.strong{background:var(--ink)!important;color:var(--ground)}
+/* cards of rows */
+.card{background:var(--card);border-radius:18px;padding:0 18px;margin-bottom:16px}
+.row{display:flex;align-items:center;gap:16px;min-height:58px;padding:9px 0}
+.row+.row,.row+.stack,.stack+.row,.stack+.stack{border-top:1px solid var(--line)}
+.row>div,.row>span:first-child{flex:1}
+.row label,.stack label{font-weight:500}
+small{display:block;color:var(--dusk);font-size:14px;line-height:1.35;font-weight:400}
+.stack{padding:13px 0 12px}
+.stack label{display:flex;justify-content:space-between;gap:12px}
+.switch{appearance:none;width:54px;height:32px;border-radius:16px;background:var(--line);position:relative;flex:none;margin:0;cursor:pointer;transition:background .2s}
+.switch::after{content:"";position:absolute;left:3px;top:3px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 2px 5px rgb(0 0 0/.3);transition:transform .2s cubic-bezier(.3,1.3,.6,1)}
+.switch:checked{background:var(--rose)}
+.switch:checked::after{transform:translateX(22px)}
+.pick{border:0;margin:0;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:3px;padding:3px;border-radius:13px;background:var(--card)}
+.card .pick{background:var(--ground)}
+.pick label{position:relative;display:grid;place-items:center;min-height:42px;border-radius:10px;font-size:15px;font-weight:600;color:var(--soft);cursor:pointer;text-align:center;transition:background .15s}
+.pick input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.pick label:has(:checked){background:var(--sel);color:var(--ink);box-shadow:0 1px 4px rgb(0 0 0/.3)}
+.pick label:has(:disabled){opacity:.35;cursor:default}
+.pick label:has(:focus-visible){outline:2px solid var(--ink);outline-offset:2px}
+input[type=range]{appearance:none;width:100%;height:32px;background:none;margin:2px 0 0;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:5px;border-radius:3px;background:linear-gradient(90deg,var(--rose) var(--at,50%),var(--line) var(--at,50%))}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:26px;height:26px;margin-top:-10.5px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgb(0 0 0/.35)}
+.ends{display:flex;justify-content:space-between;color:var(--dusk);font-size:13px}
+output{color:var(--rose);font-weight:600;font-variant-numeric:tabular-nums}
+select{width:100%;min-height:44px;margin-top:8px;border-radius:12px;border:0;background:var(--ground);padding:0 12px}
+select option{background:var(--card)}
+.btn{min-height:46px;border-radius:13px;padding:0 18px;background:var(--card);font-weight:600;font-size:15px;flex:1 1 140px}
+.card .btn{background:var(--card2)}
+.btn:hover{filter:brightness(1.15)}
+.btn:disabled{opacity:.5;cursor:default;filter:none}
+.strong{background:var(--rose)!important;color:var(--deep)}
 .pair{display:flex;flex-wrap:wrap;gap:10px}
-.link{min-height:44px;padding:0 12px;border-radius:12px;font-size:16px;text-align:left}
-.link:hover{background:var(--key)}
+.link{color:var(--rose);font-weight:500;font-size:15px;min-height:32px;text-align:left}
 
-/* a wall switch: up and lit is on, down and dark is off */
-.switch{appearance:none;flex:none;position:relative;width:38px;height:56px;margin:0;border-radius:13px;background:var(--well);cursor:pointer}
-.switch::after{content:"";position:absolute;inset:26px 4px auto;height:26px;border-radius:9px;background:var(--paddle);transition:top .16s cubic-bezier(.3,1.2,.6,1)}
-.switch:checked::after{top:4px;background:var(--lamp)}
+/* home */
+#nav[hidden]~#screens{grid-column:1/-1}
+#home{display:grid;justify-items:center;gap:22px;text-align:center;min-height:calc(100vh - 56px);align-content:center}
+#phrase{font-family:"Inter Tight","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;font-size:clamp(58px,11vw,92px);line-height:.95;letter-spacing:-.045em;font-weight:200;color:var(--dusk);transition:color .3s;white-space:nowrap}
+#phrase b{font-weight:inherit;display:inline-block;transition:font-weight .12s linear}
+#phrase span+span{margin-left:.2em}
+.live #phrase{color:var(--ink)}
+.heard #phrase{color:var(--rose);transition:none}
+#power{margin-top:14px;width:148px;height:148px;border-radius:50%;background:var(--card);display:grid;place-items:center;position:relative;transition:background .25s,transform .1s}
+#power::before{content:"";position:absolute;inset:-9px;border-radius:50%;border:2px solid var(--line);transition:border-color .25s,transform .12s;transform:scale(calc(1 + var(--v,0)*.09))}
+#power:active{transform:scale(.96)}
+#power:disabled{opacity:.6;cursor:default}
+.live #power{background:var(--rose)}
+.live #power::before{border-color:color-mix(in srgb,var(--rose) 55%,transparent)}
+.bad #power::before{border-color:var(--rose);border-style:dashed}
+#power i{display:block;width:15px;border-radius:8px;background:var(--dusk);transition:height .12s}
+#power span{display:flex;align-items:center;gap:8px;height:70px}
+#power i:nth-child(1),#power i:nth-child(3){height:calc(52px + var(--v,0)*18px)}
+#power i:nth-child(2){height:calc(18px + var(--v,0)*40px)}
+.live #power i{background:var(--deep)}
+#state{font-size:20px;font-weight:600;line-height:1.3}
+#say{color:var(--soft);max-width:40ch;font-size:15px}
+#modes{width:min(100%,440px);display:grid;gap:10px}
+#now{width:min(100%,440px)}
+#asks{max-width:440px;text-align:left;color:var(--soft);font-size:15px;display:grid;gap:10px}
+#asks b{color:var(--ink)}
+.notice{width:min(100%,440px);padding:16px 18px;text-align:left;margin:0}
+.notice p{margin-bottom:12px}
+#fix{box-shadow:inset 0 0 0 1.5px var(--rose)}
+#dots{display:flex;gap:9px;margin-bottom:14px}
+#dots i{flex:1;height:9px;border-radius:5px;background:var(--line);transition:background .2s}
+#dots .done{background:var(--rose)}
 
-/* pick one: the lit one is the one you have */
-.pick{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;padding:4px;border-radius:18px;background:var(--well)}
-.pick label{position:relative;display:flex;align-items:center;justify-content:center;gap:9px;min-height:48px;padding:0 8px;border-radius:14px;font-size:16.5px;font-weight:600;line-height:1.15;color:var(--soft);text-align:center;cursor:pointer}
-.pick label:hover{color:var(--ink)}
-.pick svg{width:22px;height:22px;fill:currentColor}
-input[type=radio]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:inherit}
-.pick label:has(:checked){background:var(--lamp);color:var(--on)}
-label:has(>[type=radio]:focus-visible){outline:3px solid var(--ink);outline-offset:3px}
-
-/* a dimmer: the lit part is how much */
-input[type=range]{appearance:none;display:block;width:100%;height:46px;margin:0;border-radius:14px;overflow:hidden;cursor:pointer;background:var(--lamp) 0 0/var(--at,50%) 100% no-repeat,var(--well)}
-input[type=range]::-webkit-slider-runnable-track{height:46px}
-input[type=range]::-webkit-slider-thumb{appearance:none;width:30px;height:46px;border-radius:0 14px 14px 0;background:linear-gradient(var(--on),var(--on)) center/4px 20px no-repeat,var(--lamp)}
-.ends{display:flex;justify-content:space-between;gap:12px;margin-top:7px;color:var(--soft);font-size:15px}
-output{font-weight:700;font-variant-numeric:tabular-nums}
-select{appearance:none;width:100%;min-height:50px;border:0;border-radius:14px;padding:0 44px 0 16px;background:var(--well);text-overflow:ellipsis;cursor:pointer}
-.sel{position:relative;display:block}
-.sel svg{position:absolute;right:14px;top:15px;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
-select option{background:var(--tile)}
-
-/* home: one big light on the left, what happens on the right */
-#home{display:grid;grid-template-columns:minmax(0,11fr) minmax(0,10fr);gap:16px;max-width:1160px;--tall:min(calc(100vh - 32px),780px);min-height:var(--tall)}
-#lamp{position:sticky;top:0;height:var(--tall);container-type:size;border-radius:30px;overflow:hidden;background:var(--tile);transition:color .2s}
-#lamp::before,#lamp::after{content:"";position:absolute;inset:0;background:var(--lamp);opacity:0;transition:opacity .25s}
-#lamp::after{background:#fff6d6;transition:opacity 1.2s}
-.live #lamp{color:var(--on)}
-.live #lamp::before{opacity:1}
-.heard #lamp::after{opacity:.75;transition:none}
-.bad #lamp{box-shadow:inset 0 0 0 3px var(--bad)}
-#power{position:absolute;inset:0;z-index:1;width:100%;height:100%;border-radius:inherit}
-#power:focus-visible{outline-color:currentColor;outline-offset:-9px}
-#power:disabled{cursor:default}
-#power span{--u:min(.94cqw,.58cqh);position:absolute;left:50%;top:42%;translate:-50% -50%;display:flex;align-items:center;justify-content:space-between;width:calc(64*var(--u));height:calc(74*var(--u));transition:scale .12s}
-#power:active span{scale:.96}
-#power i{width:calc(14*var(--u));height:calc((52 + var(--v,0)*22)*var(--u));border-radius:calc(7*var(--u));background:var(--dim);transition:height .12s}
-#power i:nth-child(2){height:calc((20 + var(--v,0)*24)*var(--u))}
-.live #power i{background:currentColor}
-#power::after{content:"Listen";position:absolute;right:18px;top:18px;min-width:88px;padding:0 18px;border-radius:14px;background:var(--key);font-size:16.5px;font-weight:600;line-height:46px}
-.live #power::after{content:"Pause";background:rgb(36 27 5/.13)}
-#power:hover::after{filter:brightness(1.12)}
-.live #power:hover::after{background:rgb(36 27 5/.2);filter:none}
-#power:disabled::after{display:none}
-#phrase{position:absolute;z-index:2;left:24px;top:18px;font:400 27px/46px "Radio Canada Big","Segoe UI",sans-serif;letter-spacing:-.015em;white-space:nowrap;pointer-events:none}
-#phrase b{font-weight:inherit;transition:font-weight .12s linear}
-#phrase span+span{margin-left:.24em}
-#told{position:absolute;z-index:2;left:24px;right:24px;bottom:22px;pointer-events:none}
-#state{font-family:"Radio Canada Big","Segoe UI",sans-serif;font-size:clamp(25px,min(14.5cqw,13cqh),62px);font-weight:700;line-height:1;letter-spacing:-.028em;text-wrap:balance}
-#say{margin-top:9px;max-width:36ch;font-size:17px;line-height:1.35;color:var(--soft);text-wrap:balance}
-#say:empty{display:none}
-.live #say{color:var(--on2)}
-
-/* used up for now: it hears you, but stays quiet, so the light is off (needs the class "out", see changes.md) */
-.out #lamp{color:inherit}
-.out #lamp::before{opacity:0}
-.out #power i{background:var(--dim)}
-.out #say{color:var(--soft)}
-.out #power::after{background:var(--key)}
-
-@container (max-width:330px){
-  #phrase{left:18px;font-size:22px}
-  #power::after{right:12px;min-width:76px;padding:0 12px}
-}
-/* a short light: the words on the left, the bars on the right */
-@container (max-height:290px){
-  #power span{--u:1.3px;left:auto;right:26px;top:auto;bottom:18px;translate:none}
-  #told{right:128px}
-}
-
-#side{display:flex;flex-direction:column;gap:12px}
-#side:has(#modes[hidden]){justify-content:center}
-.ask{padding:2px 4px 0;font-weight:600;line-height:1.3}
-#modes{flex:1;display:flex;flex-direction:column;gap:12px}
-.show{flex:1;display:flex;flex-direction:column;gap:10px}
-.show label{position:relative;flex:1 1 64px;min-height:64px;display:flex;align-items:center;gap:16px;padding:8px 14px 8px 12px;border-radius:20px;background:var(--flat);cursor:pointer;transition:background .15s}
-.show label:hover,.show label:has(:checked){background:var(--up)}
-.show b{font-size:18.5px;line-height:1.2;display:block;margin-bottom:2px}
-.pic{height:min(100%,76px);aspect-ratio:96/60}
-.pic .scr{fill:var(--scr)}
-.pic .lit{fill:var(--dim)}
-.pic .ray{fill:none;stroke:var(--dim);stroke-width:3.4;stroke-linecap:round}
-.pic .cut{fill:none;stroke:var(--scr);stroke-width:4;stroke-linecap:round}
-:has(>:checked)>.pic{--scr:#ffd257;--dim:#241b05}
-.no{display:none}
-.show label:has(:disabled){background:none;box-shadow:inset 0 0 0 2px var(--flat);cursor:default}
-.show :disabled~span .no{display:inline}
-.show :disabled~span .yes{display:none}
-
-/* notes on the home screen */
-.notice{display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 14px;padding:14px 16px 14px 14px;border-radius:20px;background:var(--tile);overflow-wrap:anywhere}
-.notice>svg{width:44px;height:44px}
-.notice p{align-self:center;line-height:1.35}
-.notice .pair{grid-column:1/-1;margin-top:12px}
-.block{fill:var(--key)} .block.lamp{fill:#ffd257} .block.alert{fill:var(--bad)}
-.mark{fill:none;stroke:var(--ink);stroke-width:6;stroke-linecap:round}
-.lamp+.mark{stroke:var(--on)} .alert+.mark{stroke:var(--badink)}
-#dots{grid-column:1/-1;display:flex;gap:8px;margin-top:12px}
-#dots i{flex:1;height:44px;border-radius:12px;background:var(--well);transition:background .2s}
-#dots .done{background:var(--lamp)}
-#asks{display:grid;gap:18px}
-#asks li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:14px;align-items:start}
-#asks ul{display:grid;gap:18px}
-#asks li svg{width:44px;height:44px}
-#asks p{color:var(--soft);line-height:1.35}
-#asks b{display:block;color:var(--ink)}
-.big{font:700 28px/1.15 "Radio Canada Big","Segoe UI",sans-serif;letter-spacing:-.018em}
-
-/* answers: things you read, so no tiles */
-#answers li{padding:16px 4px 8px;user-select:text;border-top:1px solid var(--line)}
-#answers li:first-child{border:0;padding-top:0}
-#answers .q{font-size:19px;font-weight:600;line-height:1.3;overflow-wrap:anywhere;padding-right:4px}
-#answers .a{margin-top:5px;max-width:74ch;color:var(--soft);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
-#answers .whole .a{display:block;white-space:pre-wrap}
-#answers div{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:11px 0 8px}
-#answers .link{padding:0 15px;background:var(--flat);font-size:15.5px}
-#answers .link:hover{background:var(--up)}
-#answers time{order:9;margin-left:auto;padding-left:8px;color:var(--soft);font-size:15px}
-#none{max-width:30ch;margin:16vh auto 0;text-align:center;font-size:21px;line-height:1.35;color:var(--soft);text-wrap:balance}
-#none::before{content:"";display:block;width:64px;height:64px;margin:0 auto 20px;border-radius:17px;background:linear-gradient(var(--dim) 0 0) 12px 50%/9px 34px no-repeat,linear-gradient(var(--dim) 0 0) 27.5px 50%/9px 13px no-repeat,linear-gradient(var(--dim) 0 0) 43px 50%/9px 34px no-repeat,var(--tile)}
+/* answers */
+#answers li{background:var(--card);border-radius:18px;padding:14px 18px;margin-bottom:12px;user-select:text}
+#answers .q{font-weight:600;overflow-wrap:anywhere}
+#answers .a{margin-top:4px;color:var(--soft);white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+#answers .whole .a{display:block}
+#answers div{display:flex;flex-wrap:wrap;gap:2px 20px;align-items:center;margin-top:8px}
+#answers time{color:var(--dusk);font-size:14px;margin-left:auto}
+#none{color:var(--soft);max-width:44ch}
 
 /* the pop-up's own picture of itself */
-#desk{position:relative;height:clamp(210px,calc(100vh - 316px),470px);margin-bottom:12px;border-radius:22px;overflow:hidden}
-#desk>svg{position:absolute;inset:0;width:100%;height:100%}
-#bar{position:absolute;left:50%;bottom:18px;width:min(450px,72%);transform-origin:50% 100%;transform:translateX(-50%) scale(var(--big,1));border-radius:15px;border:1px solid var(--edge);background:rgb(var(--glass)/var(--see,.7));color:var(--ink);font-size:15.5px;line-height:1.45;overflow:hidden}
-#bar div{display:flex;align-items:center;gap:12px;padding:8px;background:var(--head);color:var(--said)}
-#bar div p{flex:1}
-#bar>p{padding:10px 16px 12px}
-#bar span{display:flex;align-items:center;justify-content:center;gap:4px;width:38px;height:38px;border-radius:11px;background:var(--claude)}
-#bar i{width:5px;height:19px;border-radius:3px;background:var(--claudebar)}
-#bar i:nth-child(2){height:7px}
-#bar svg{width:48px;height:20px;margin-right:6px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
-.col{display:grid;gap:12px}
-#popup .pair{margin-top:12px}
+#desk{height:190px;border-radius:18px;margin-bottom:16px;position:relative;overflow:hidden;background:linear-gradient(160deg,#5a8fb8,#c4a3c9 45%,#f0b99c 80%,#7a5a86)}
+#desk::before{content:"";position:absolute;left:8%;top:16%;width:46%;height:52%;border-radius:8px;background:#fff;opacity:.85;box-shadow:0 8px 24px rgb(0 0 0/.25)}
+#bar{position:absolute;left:50%;bottom:16px;width:min(390px,76%);transform-origin:50% 100%;transform:translateX(-50%) scale(var(--big,1));padding:12px 16px 12px 46px;border-radius:14px;border:1px solid var(--edge);background:rgb(var(--glass)/var(--see,.7));font-size:14px;line-height:1.5}
+#bar p+p{border-top:1px solid var(--line);margin-top:6px;padding-top:6px;color:var(--said)}
+#bar span{position:absolute;left:16px;top:16px;display:flex;gap:3px;align-items:center;height:16px}
+#bar i{width:4px;height:16px;border-radius:2px;background:var(--rose)}
+#bar i:nth-child(2){height:6px}
 
 /* what you can say */
-#tips{padding:4px 4px 0 14px;display:grid;gap:14px}
-#tips dt{color:var(--soft);font-size:16px;margin-bottom:3px}
-#tips dd{font-size:18px;font-weight:600;line-height:1.55;overflow-wrap:anywhere}
-#tips div+div{border-top:1px solid var(--line);padding-top:12px}
-#last{margin-top:9px;font-size:15px;line-height:1.35}
+#tips{padding:4px 18px}
+#tips>div{padding:11px 0;display:grid;grid-template-columns:104px 1fr;gap:14px}
+#tips>div+div{border-top:1px solid var(--line)}
+#tips dt{font-weight:600}
+#tips dd{color:var(--soft)}
+#last{color:var(--soft);font-size:14px;margin-top:4px}
 #last:empty{display:none}
-#again{margin:8px 0 2px;padding:0 16px;background:var(--key)}
-
-/* settings */
-#more header .pick{flex:0 1 430px;grid-auto-flow:row;grid-template-columns:1fr 1fr 1.75fr}
-.wall{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.wide{grid-column:1/-1}
-#more .stack label{margin-bottom:9px}
-#results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 20px;padding:16px 18px;border-radius:18px;background:var(--tile)}
-#results:empty{display:none}
-#results li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;font-size:16px;line-height:1.35}
-#results li[style]{grid-column:1/-1;font-weight:600}
-#results svg{width:22px;height:22px;fill:none;stroke:var(--good);stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round}
+#results{padding:2px 0 14px;display:grid;gap:8px}
+#results li{display:grid;grid-template-columns:24px 1fr;gap:10px}
+#results svg{width:22px;height:22px;fill:none;stroke:var(--good);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#results .bad svg{stroke:var(--rose)}
 #results .bad{font-weight:600}
-#results .bad svg{stroke:var(--bad)}
-#reportText{display:block;width:100%;height:150px;padding:12px 14px;border-radius:18px;border:0;background:var(--well);font:14px/1.45 Consolas,monospace;user-select:text;resize:vertical}
-
-/* Windows contrast themes take the fills away, so draw the edges */
-@media (forced-colors:active){
-  #lamp,.tile,.btn,.switch,.pick,.show label,.notice,input[type=range],select,#nav [aria-current=page]{border:1px solid}
-  .switch::after,#power i,input[type=range]::-webkit-slider-thumb{background:ButtonText;forced-color-adjust:none}
-  .switch:checked::after,.live #power i{background:Highlight}
-  label:has(>:checked){outline:3px solid Highlight}
-}
+#lastError{color:var(--dusk);font-size:14px}
+#reportText{width:100%;height:130px;margin:12px 0;padding:10px;border-radius:12px;border:0;background:var(--ground);font:13px/1.4 Consolas,monospace;user-select:text}
 
 @media (max-width:719px){
-  #app{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
-  #nav{order:2;flex-direction:row;gap:2px;padding:6px 8px 8px;border-top:1px solid var(--line)}
-  #nav button{flex:1;height:56px;gap:3px;border-radius:14px;font-size:13px}
-  #nav svg{width:25px;height:25px}
-  #screens,#nav[hidden]~#screens{padding:12px}
-  header{min-height:46px;margin-bottom:10px}
-  h2{font-size:32px}
-  #home{display:flex;flex-direction:column;gap:12px;min-height:calc(100vh - 95px)}
-  #nav[hidden]~#screens #home{min-height:calc(100vh - 24px)}
-  #lamp{position:relative;height:auto;flex:1 0 200px;border-radius:26px}
-  #side,#modes,.show{flex:none}
-  .ask{text-align:center}
-  .show{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-  .show .ask{grid-column:1/-1;padding:0}
-  .show label{flex-direction:column;justify-content:center;gap:7px;min-height:0;padding:10px 4px 9px;text-align:center;border-radius:18px}
-  .show b{font-size:16px}
-  .show small{display:none}
-  .pic{height:54px}
-  .btn{padding:8px 10px;font-size:16px}
-  .two,.wall,#results{grid-template-columns:minmax(0,1fr)}
-  .help{flex-wrap:wrap}
-  .help>div{flex:1 1 100%}
-  .help>.btn{flex:1 1 auto;padding:8px 10px}
-  #answers time{order:-1;flex:1 0 100%;margin:0;padding:0}
-  #answers div{margin-top:7px}
-  #home:has(.notice:not([hidden])) .ask{display:none}
-  #bar{font-size:14.5px}
-  #more header{flex-wrap:wrap;gap:8px}
-  #more header .pick{flex:1 1 100%}
-  #tips{padding:8px 4px 0}
-  #desk{height:clamp(190px,32vh,300px)}
-  #bar{width:min(450px,84%)}
-  #none{margin-top:9vh}
-  #told{bottom:18px}
+  #app{grid-template-columns:1fr;grid-template-rows:1fr auto}
+  #nav{order:2;flex-direction:row;gap:0;padding:6px 6px 8px;border:0;border-top:1px solid var(--line);background:var(--tabs)}
+  #nav button{flex:1;flex-direction:column;gap:3px;justify-content:center;min-height:54px;padding:0;font-size:12px}
+  #nav button:hover,#nav [aria-current=page]{background:none}
+  #nav [aria-current=page]{color:var(--rose)}
+  #screens{padding:20px 18px 18px}
+  #home{min-height:calc(100vh - 110px)}
+  h2{font-size:30px;margin-bottom:14px}
 }
-@media (max-width:719px) and (max-height:640px){
-  .show{gap:4px;padding:4px;border-radius:18px;background:var(--well)}
-  .show .ask,.pic{display:none}
-  .show label{min-height:44px;padding:0 4px;border-radius:14px;background:none!important;box-shadow:none!important;color:var(--soft)}
-  .show label:has(:checked){background:var(--lamp)!important;color:var(--on)}
-  .show label:has(:disabled){opacity:.5}
-  .show b{font-size:15.5px}
-  #side,#modes{gap:8px}
-  #home{gap:8px}
-  #screens{padding:8px}
-  .pick label{min-height:44px}
-  .btn{min-height:48px}
-  #phrase{top:10px}
-  #power::after{top:10px;right:10px;line-height:44px}
-  #told{left:18px;bottom:14px}
-  #say{margin-top:5px;font-size:16px}
-}
-@media (min-width:720px) and (max-width:859px){.pic{height:58px} .show label{gap:12px;padding-right:8px}}
-@media (min-width:1200px){
-  .screen{padding-top:12px}
-  #home{gap:20px;padding:0;margin-top:max(0px,calc((100vh - 812px)/2))}
-  .pic{height:min(100%,92px)}
-  .show label{gap:22px;padding-left:18px}
-  .show b{font-size:21px}
-  .show small{font-size:16.5px}
-}
+@media (min-width:720px) and (max-height:640px){#power{width:120px;height:120px}#home{gap:14px}}
 </style>
 </head>
 <body>
 <div id="app">
 <nav id="nav" aria-label="Screens" hidden>
-  <button data-to="home" aria-current="page"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="4.4" height="16" rx="2.2"/><rect x="9.8" y="9" width="4.4" height="6" rx="2.2"/><rect x="16.6" y="4" width="4.4" height="16" rx="2.2"/></svg>Home</button>
-  <button data-to="recent"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M5.5 3.5h13A3.5 3.5 0 0 1 22 7v7a3.500 3.500 0 0 1-3.500 3.500h-6L7.300 21.200c-.700.500-1.600 0-1.600-.800v-2.900h-.200A3.500 3.500 0 0 1 2 14V7a3.500 3.500 0 0 1 3.500-3.500zM7.200 7.600a1.100 1.100 0 0 0 0 2.200h9.600a1.100 1.100 0 0 0 0-2.200zm0 3.900a1.100 1.100 0 0 0 0 2.200h5.600a1.100 1.100 0 0 0 0-2.200z"/></svg>Answers</button>
-  <button data-to="popup"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M5 3.500h14A3 3 0 0 1 22 6.500v11a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3v-11a3 3 0 0 1 3-3zm0 2.200a.800.800 0 0 0-.800.800v11c0 .440.360.800.800.800h14a.800.800 0 0 0 .800-.800v-11a.800.800 0 0 0-.800-.800z"/><rect x="6.500" y="12.200" width="11" height="4" rx="1.600"/></svg>Pop-up</button>
-  <button data-to="voice"><svg viewBox="0 0 24 24"><rect x="8.200" y="2.500" width="7.600" height="12.500" rx="3.800"/><path d="M5 10.700a1.100 1.100 0 0 1 1.100 1.100 5.900 5.900 0 0 0 11.800 0 1.100 1.100 0 0 1 2.200 0 8.100 8.100 0 0 1-7 8v1.200a1.100 1.100 0 0 1-2.200 0v-1.200a8.100 8.100 0 0 1-7-8A1.100 1.100 0 0 1 5 10.700z"/></svg>Voice</button>
-  <button data-to="more"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M6 2.500h1.500A3.500 3.500 0 0 1 11 6v12a3.500 3.500 0 0 1-3.500 3.500H6A3.500 3.500 0 0 1 2.500 18V6A3.500 3.500 0 0 1 6 2.500zm.300 2.300A1.500 1.500 0 0 0 4.800 6.300v3.400a1.500 1.500 0 0 0 1.500 1.500h.900a1.500 1.500 0 0 0 1.500-1.500V6.300a1.500 1.500 0 0 0-1.500-1.500zM16.500 2.500H18A3.500 3.500 0 0 1 21.500 6v12a3.500 3.500 0 0 1-3.500 3.500h-1.500A3.500 3.500 0 0 1 13 18V6a3.500 3.500 0 0 1 3.500-3.500zm.300 10.300a1.500 1.500 0 0 0-1.500 1.500v3.400a1.500 1.500 0 0 0 1.500 1.500h.900a1.500 1.500 0 0 0 1.500-1.500v-3.400a1.500 1.500 0 0 0-1.500-1.500z"/></svg>Settings</button>
+  <button data-to="home" aria-current="page"><svg viewBox="0 0 24 24"><path d="M6 5v14M12 10v4M18 5v14" stroke-width="3"/></svg>Home</button>
+  <button data-to="recent"><svg viewBox="0 0 24 24"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>Answers</button>
+  <button data-to="popup"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7.5 16h9"/></svg>Pop-up</button>
+  <button data-to="voice"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>Voice</button>
+  <button data-to="more"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Settings</button>
 </nav>
 <main id="screens">
 
 <section class="screen" id="home" data-on>
-  <div id="lamp">
-    <h1 id="phrase" aria-label="Hey Claude"><span aria-hidden="true">Hey</span><span aria-hidden="true">Claude</span></h1>
-    <button id="power" hidden aria-label="Listen for Hey Claude"><span><i></i><i></i><i></i></span></button>
-    <div id="told"><p id="state" role="status" aria-live="polite"><span id="stateText">Starting</span></p><p id="say"></p></div>
+  <h1 id="phrase" aria-label="Hey Claude"><span aria-hidden="true">Hey</span><span aria-hidden="true">Claude</span></h1>
+  <button id="power" hidden aria-label="Listen for Hey Claude"><span><i></i><i></i><i></i></span></button>
+  <div><p id="state" role="status" aria-live="polite"><span id="stateText">Starting</span></p><p id="say"></p></div>
+  <button class="btn strong" id="install" hidden>Install as app</button>
+  <ul id="asks" hidden>
+    <li><b>Microphone</b> lets it hear you. The sound is checked on this PC and never saved or sent.</li>
+    <li><b>Claude's window:</b> it works the Claude app for you. It opens it, starts and stops voice mode, sends what you type in the pop-up, and shows the conversation there. It never presses Allow for you.</li>
+    <li><b>You need</b> the Claude app on this PC, signed in to your own account.</li>
+  </ul>
+  <section class="card notice" id="fix" hidden aria-live="assertive"><p id="fixText"></p><div class="pair"><button class="btn strong" id="fixDo" hidden></button><button class="btn" id="fixCopy">Copy report</button></div></section>
+  <section class="card notice" id="news" hidden><p id="newsText"></p><div class="pair"><button class="btn" id="newsOk">OK</button></div></section>
+  <section class="card notice" id="teach" hidden><p>Want it to answer only to you? Say "Hey Claude" five times and it learns your voice.</p><div class="pair"><button class="btn strong" id="teachDo">Teach it my voice</button><button class="btn" id="teachLater">Not now</button></div></section>
+  <section class="card notice" id="lesson" hidden aria-live="polite"><p id="lessonText"></p><div id="dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><div class="pair"><button class="btn" id="lessonStop">Stop</button></div></section>
+  <div id="modes" hidden>
+    <fieldset class="pick" aria-label="Where Claude answers"><label><input type="radio" name="show" value="bar">Pop-up</label><label><input type="radio" name="show" value="quiet">Background</label><label><input type="radio" name="show" value="full">Full Claude</label></fieldset>
+    <fieldset class="pick" aria-label="Talk or type"><label><input type="radio" name="how" value="talk">Talk</label><label><input type="radio" name="how" value="type">Type</label></fieldset>
   </div>
-  <div id="side">
-    <button class="btn strong" id="install" hidden style="flex:none">Install as app</button>
-    <div id="asks" hidden>
-      <p class="big" style="color:inherit">What it needs</p>
-      <ul>
-        <li><svg viewBox="0 0 44 44" aria-hidden="true"><rect class="block" width="44" height="44" rx="12"/><g transform="translate(10 10)" fill="currentColor"><rect x="8.200" y="2.500" width="7.600" height="12.500" rx="3.800"/><path d="M5 10.700a1.100 1.100 0 0 1 1.100 1.100 5.900 5.900 0 0 0 11.800 0 1.100 1.100 0 0 1 2.200 0 8.100 8.100 0 0 1-7 8v1.200a1.100 1.100 0 0 1-2.200 0v-1.200a8.100 8.100 0 0 1-7-8A1.100 1.100 0 0 1 5 10.700z"/></g></svg><p><b>Your microphone</b>So it hears you. The sound is checked on this PC and never saved or sent.</p></li>
-        <li><svg viewBox="0 0 44 44" aria-hidden="true"><rect class="block" width="44" height="44" rx="12"/><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M13.500 23l6 6 11.500-13"/></svg><p><b>The Claude app</b>On this PC, signed in to your own account.</p></li>
-        <li><svg viewBox="0 0 44 44" aria-hidden="true"><rect class="block" width="44" height="44" rx="12"/><path fill="none" stroke="currentColor" stroke-width="2.600" stroke-linejoin="round" d="M12 13.500h20a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H12a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2zM10 19h24"/></svg><p><b>Claude's window</b>It opens Claude for you, starts and stops voice mode, sends what you type, and shows the chat in the pop-up. It never presses Allow for you.</p></li>
-      </ul>
-    </div>
-    <section class="notice" id="fix" hidden aria-live="assertive"><svg viewBox="0 0 44 44" aria-hidden="true"><rect class="block alert" width="44" height="44" rx="12"/><path class="mark" stroke-width="5" d="M22 12.500v11M22 32v.010"/></svg><p id="fixText"></p><div class="pair"><button class="btn strong" id="fixDo" hidden></button><button class="btn" id="fixCopy">Copy report</button></div></section>
-    <section class="notice" id="news" hidden><svg viewBox="0 0 44 44" aria-hidden="true"><rect class="block lamp" width="44" height="44" rx="12"/><path class="mark" d="M11 14v16M22 21v2M33 14v16"/></svg><p id="newsText"></p><div class="pair"><button class="btn" id="newsOk">OK</button></div></section>
-    <section class="notice" id="teach" hidden><svg viewBox="0 0 44 44" aria-hidden="true"><rect class="block" width="44" height="44" rx="12"/><g transform="translate(10 10)" fill="currentColor"><rect x="8.200" y="2.500" width="7.600" height="12.500" rx="3.800"/><path d="M5 10.700a1.100 1.100 0 0 1 1.100 1.100 5.900 5.900 0 0 0 11.800 0 1.100 1.100 0 0 1 2.200 0 8.100 8.100 0 0 1-7 8v1.200a1.100 1.100 0 0 1-2.200 0v-1.200a8.100 8.100 0 0 1-7-8A1.100 1.100 0 0 1 5 10.700z"/></g></svg><p>Want it to answer only to you? Say "Hey Claude" five times and it learns your voice.</p><div class="pair"><button class="btn strong" id="teachDo">Teach it my voice</button><button class="btn" id="teachLater">Not now</button></div></section>
-    <section class="notice" id="lesson" hidden aria-live="polite"><svg viewBox="0 0 44 44" aria-hidden="true"><rect class="block lamp" width="44" height="44" rx="12"/><path class="mark" d="M11 14v16M22 21v2M33 14v16"/></svg><p id="lessonText"></p><div id="dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><div class="pair"><button class="btn" id="lessonStop">Stop</button></div></section>
-    <div id="modes" hidden>
-      <fieldset class="show" aria-labelledby="showName">
-        <p class="ask" id="showName">When you say "Hey Claude"</p>
-        <label><input type="radio" name="show" value="bar" aria-label="Pop-up"><svg class="pic" viewBox="0 0 96 60" aria-hidden="true"><rect class="scr" width="96" height="60" rx="10"/><rect class="lit" x="22" y="38" width="52" height="13" rx="5"/></svg><span><b>Pop-up</b><small>A small bar on your screen</small></span></label>
-        <label><input type="radio" name="show" value="quiet" aria-label="Background"><svg class="pic" viewBox="0 0 96 60" aria-hidden="true"><rect class="scr" width="96" height="60" rx="10"/><path class="lit" d="M31 24.500h7.500l9-7.400c1-.800 2.500-.100 2.500 1.200v23.400c0 1.300-1.500 2-2.500 1.200l-9-7.400H31a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z"/><path class="ray" d="M57 24.500a8 8 0 0 1 0 11M63.500 19a16 16 0 0 1 0 22"/></svg><span><b>Background</b><small><span class="yes">Just the voice, no window</span><span class="no">Only when you talk</span></small></span></label>
-        <label><input type="radio" name="show" value="full" aria-label="Full Claude"><svg class="pic" viewBox="0 0 96 60" aria-hidden="true"><rect class="scr" width="96" height="60" rx="10"/><rect class="lit" x="10" y="9" width="76" height="42" rx="6"/><path class="cut" d="M20 20h26M20 29.500h40M20 40h56"/></svg><span><b>Full Claude</b><small>Opens the Claude app</small></span></label>
-      </fieldset>
-      <fieldset class="pick" aria-label="Talk or type"><label><input type="radio" name="how" value="talk"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.200" y="2.500" width="7.600" height="12.500" rx="3.800"/><path d="M5 10.700a1.100 1.100 0 0 1 1.100 1.100 5.900 5.900 0 0 0 11.800 0 1.100 1.100 0 0 1 2.200 0 8.100 8.100 0 0 1-7 8v1.200a1.100 1.100 0 0 1-2.200 0v-1.200a8.100 8.100 0 0 1-7-8A1.100 1.100 0 0 1 5 10.700z"/></svg>Talk</label><label><input type="radio" name="how" value="type"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M4.500 5.500h15A2.500 2.500 0 0 1 22 8v8a2.500 2.500 0 0 1-2.500 2.500h-15A2.500 2.500 0 0 1 2 16V8a2.500 2.500 0 0 1 2.500-2.500zM5.300 8.500v2.200h2.200V8.500zm3.750 0v2.200h2.200V8.500zm3.750 0v2.200H15V8.500zm3.750 0v2.200h2.200V8.500zM5.300 13.200v2.200h2.200v-2.200zm3.750 0v2.200H15v-2.200zm7.500 0v2.200h2.200v-2.200z"/></svg>Type</label></fieldset>
-    </div>
-    <div class="pair" id="now" hidden><button class="btn" id="try">Start talking now</button><button class="btn" id="tuck">Hide by the clock</button></div>
-  </div>
+  <div class="pair" id="now" hidden><button class="btn" id="try">Start talking now</button><button class="btn" id="tuck">Hide by the clock</button></div>
 </section>
 
-<section class="screen" id="recent" hidden><header><h2>Answers</h2><button class="link" id="forget" hidden>Clear this list</button></header><p id="none">Your last questions and Claude's answers show up here. They stay on this PC.</p><ol id="answers"></ol></section>
+<section class="screen" id="recent" hidden><h2>Answers</h2><p id="none">Your last questions and Claude's answers show up here. They stay on this PC.</p><ol id="answers"></ol><button class="link" id="forget" hidden>Clear this list</button></section>
 
-<section class="screen" id="popup" hidden><header><h2>Pop-up</h2></header>
-  <div id="desk" aria-hidden="true">
-    <svg viewBox="0 0 800 400" preserveAspectRatio="xMidYMax slice"><defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f7f9c"/><stop offset="1" stop-color="#e6bf8c"/></linearGradient></defs><rect width="800" height="400" fill="url(#sky)"/><path fill="#35586c" d="M0 262l70-46 74 48v-30l58-36 60 38v-52l78-50 80 52v44l64-40 70 44v-62l84-54 86 56v38l76-48v274H0z"/><path fill="#ffd98a" d="M42 278h22v28H42zM318 226h22v30h-22zM352 226h22v30h-22zM598 236h22v30h-22zM632 236h22v30h-22zM746 262h22v28h-22zM182 262h20v26h-20z"/><rect x="96" y="92" width="350" height="236" rx="10" fill="#fff"/><path stroke="#b9c6d0" stroke-width="7" stroke-linecap="round" d="M122 128h150M122 156h292M122 180h270M122 204h292M122 228h236M122 260h292M122 284h200"/></svg>
-    <div id="bar"><div><span><i></i><i></i><i></i></span><p>Will it snow tomorrow?</p><svg viewBox="0 0 48 20"><path d="M5 15.500l10-10M7 5.500h8v8M33 5.500l10 10M43 5.500l-10 10"/></svg></div><p>Yes, about five centimetres by evening.</p></div>
-  </div>
-  <div class="two">
-    <div class="tile stack"><label class="name" for="solid">Background</label><input id="solid" type="range" min="15" max="100" step="5"><div class="ends"><span>See-through</span><span>Solid</span></div></div>
-    <div class="tile stack"><label class="name" for="size">Size</label><input id="size" type="range" min="70" max="160" step="5"><div class="ends"><span>Smaller</span><span>Bigger</span></div></div>
+<section class="screen" id="popup" hidden><h2>Pop-up</h2>
+  <div id="desk" aria-hidden="true"><div id="bar"><span><i></i><i></i><i></i></span><p>What's the weather tomorrow?</p><p>Cold and sunny, with a high of minus four.</p></div></div>
+  <div class="card">
+    <div class="stack"><label for="solid">Background</label><input id="solid" type="range" min="15" max="100" step="5"><div class="ends"><span>See-through</span><span>Solid</span></div></div>
+    <div class="stack"><label for="size">Size</label><input id="size" type="range" min="70" max="160" step="5"><div class="ends"><span>Smaller</span><span>Bigger</span></div></div>
   </div>
   <div class="pair"><button class="btn" id="move">Move it</button><button class="btn" id="back">Put it back</button></div>
 </section>
 
-<section class="screen" id="voice" hidden><header><h2>Voice</h2></header>
-  <div class="two">
-    <div class="col">
-      <div class="tile"><div><label class="name" for="only">Only my voice</label><small id="onlyNote"></small><button class="link" id="again" hidden>Teach it again</button></div><input class="switch" type="checkbox" role="switch" id="only"></div>
-      <div class="tile stack"><label class="name" for="ease">How easily it wakes</label><input id="ease" type="range" min="0" max="10" step="1"><div class="ends"><span>Fewer false alarms</span><span>Wakes more easily</span></div><p id="last"></p></div>
-      <div class="tile stack"><label class="name" for="mic">Microphone</label><span class="sel"><select id="mic"></select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></span><small id="micNote" hidden></small></div>
-    </div>
-    <dl id="tips">
-      <div><dt>To open it</dt><dd>"Hey Claude"</dd><dd>"Hi Claude"</dd></div>
-      <div><dt>To finish</dt><dd>"That's all"</dd><dd>"Thank you very much"</dd><dd>"I appreciate it, Claude"</dd><dd>"End of conversation"</dd><dd>"Leave this conversation"</dd></div>
-      <div><dt>To start over</dt><dd>"Start a new chat"</dd><dd>"Start a new conversation"</dd></div>
-      <div><dt>To go back</dt><dd>"Go back to the last conversation"</dd></div>
-    </dl>
+<section class="screen" id="voice" hidden><h2>Voice</h2>
+  <div class="card">
+    <div class="row"><div><label for="only">Only my voice</label><small id="onlyNote"></small><button class="link" id="again" hidden>Teach it again</button></div><input class="switch" type="checkbox" role="switch" id="only"></div>
+    <div class="stack"><label for="ease">How easily it wakes</label><input id="ease" type="range" min="0" max="10" step="1"><div class="ends"><span>Fewer false alarms</span><span>Wakes more easily</span></div><p id="last"></p></div>
+    <div class="stack"><label for="mic">Microphone</label><select id="mic"></select><small id="micNote" hidden></small></div>
   </div>
+  <dl class="card" id="tips">
+    <div><dt>To open it</dt><dd>"Hey Claude" or "Hi Claude"</dd></div>
+    <div><dt>To finish</dt><dd>"That's all", "Thank you very much", "I appreciate it, Claude", "End of conversation" or "Leave this conversation"</dd></div>
+    <div><dt>To start over</dt><dd>"Start a new chat" or "Start a new conversation"</dd></div>
+    <div><dt>To go back</dt><dd>"Go back to the last conversation"</dd></div>
+  </dl>
 </section>
 
-<section class="screen" id="more" hidden><header><h2>Settings</h2>
-  <fieldset class="pick" aria-label="Colours"><label><input type="radio" name="theme" value="dark">Dark</label><label><input type="radio" name="theme" value="light">Light</label><label><input type="radio" name="theme" value="auto">Same as Windows</label></fieldset></header>
-  <div class="wall">
-    <label class="tile" for="fresh"><span><span class="name" id="freshName">New chat each time</span><small>Off: every mode stays in your last chat</small></span><input class="switch" type="checkbox" role="switch" id="fresh" aria-labelledby="freshName"></label>
-    <label class="tile" for="chime"><span><span class="name" id="chimeName">Chime when it hears you</span><small>A short sound, so you know</small></span><input class="switch" type="checkbox" role="switch" id="chime" aria-labelledby="chimeName"></label>
-    <div class="tile stack wide"><label for="hang"><span class="name">Hang up when it's quiet for</span><output id="hangText" for="hang"></output></label><input id="hang" type="range" min="3" max="30" step="1"></div>
-    <label class="tile" for="keys"><span><span class="name" id="keysName">Open with Ctrl + Shift + Space</span><small id="keysNote">Press it again to close</small></span><input class="switch" type="checkbox" role="switch" id="keys" aria-labelledby="keysName"></label>
-    <label class="tile" for="quiet"><span><span class="name" id="quietName">Stay quiet in full screen</span><small>While a game or movie fills the screen</small></span><input class="switch" type="checkbox" role="switch" id="quiet" aria-labelledby="quietName"></label>
-    <label class="tile" for="boot"><span><span class="name" id="bootName">Start with Windows</span><small id="bootNote">Ready every time you sign in</small></span><input class="switch" type="checkbox" role="switch" id="boot" aria-labelledby="bootName"></label>
-    <label class="tile" for="tray"><span><span class="name" id="trayName">Keep it off the taskbar</span><small>When closed, it only shows by the clock</small></span><input class="switch" type="checkbox" role="switch" id="tray" aria-labelledby="trayName"></label>
-    <label class="tile" for="auto"><span><span class="name" id="autoName">Update by itself</span><small id="updNote"></small></span><input class="switch" type="checkbox" role="switch" id="auto" aria-labelledby="autoName"></label>
-    <div class="tile"><div><p class="name" id="version"></p><small>Made by Rad with Claude, not by Anthropic</small></div><button class="btn" id="upd">Check now</button></div>
-    <div class="tile wide help"><div><p class="name">Something wrong?</p><small>Tries every part in ten seconds. Stay quiet while it runs</small><small id="lastError"></small></div><button class="link" id="clear" hidden>Clear</button><button class="btn" id="test">Check everything</button><button class="btn" id="log">Copy report</button></div>
-    <ul class="wide" id="results" hidden aria-live="polite"></ul>
-    <textarea class="wide" id="reportText" readonly hidden aria-label="Report"></textarea>
+<section class="screen" id="more" hidden><h2>Settings</h2>
+  <fieldset class="pick" aria-label="Colours" style="margin-bottom:16px"><label><input type="radio" name="theme" value="dark">Dark</label><label><input type="radio" name="theme" value="light">Light</label><label><input type="radio" name="theme" value="auto">Same as Windows</label></fieldset>
+  <div class="card">
+    <div class="row"><div><label for="fresh">New chat each time</label><small>Off: every mode keeps going in your last Hey Claude chat</small></div><input class="switch" type="checkbox" role="switch" id="fresh"></div>
+    <div class="stack"><label for="hang"><span>Hang up when it's quiet for</span><output id="hangText" for="hang"></output></label><input id="hang" type="range" min="3" max="30" step="1"></div>
+    <div class="row"><div><label for="chime">Chime when it hears you</label></div><input class="switch" type="checkbox" role="switch" id="chime"></div>
+  </div>
+  <div class="card">
+    <div class="row"><div><label for="keys">Open with Ctrl + Shift + Space</label><small id="keysNote">Press it again to close</small></div><input class="switch" type="checkbox" role="switch" id="keys"></div>
+    <div class="row"><div><label for="boot">Start with Windows</label><small id="bootNote">Ready every time you sign in</small></div><input class="switch" type="checkbox" role="switch" id="boot"></div>
+    <div class="row"><div><label for="tray">Keep it off the taskbar</label><small>Closed or minimized, it only shows by the clock</small></div><input class="switch" type="checkbox" role="switch" id="tray"></div>
+    <div class="row"><div><label for="quiet">Stay quiet in full screen</label><small>While a game or movie fills the screen</small></div><input class="switch" type="checkbox" role="switch" id="quiet"></div>
+  </div>
+  <div class="card">
+    <div class="row"><div><label for="auto">Update by itself</label><small id="updNote"></small></div><button class="btn" id="upd" style="flex:none">Check now</button><input class="switch" type="checkbox" role="switch" id="auto"></div>
+    <div class="row"><div><b style="font-weight:500">Something wrong?</b><small>Tries every part in ten seconds. Stay quiet while it runs</small></div><button class="btn" id="test" style="flex:none">Check everything</button></div>
+    <ul id="results" hidden aria-live="polite"></ul>
+    <div class="row"><div><p id="version"></p><p id="lastError"></p></div><button class="link" id="clear" hidden style="flex:none">Clear</button><button class="btn" id="log" style="flex:none">Copy report</button></div>
+    <div class="row"><small>Made by Rad with Claude. It is not made by Anthropic.</small></div>
+    <textarea id="reportText" readonly hidden aria-label="Report"></textarea>
   </div>
 </section>
 </main>
