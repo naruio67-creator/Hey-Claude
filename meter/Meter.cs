@@ -1287,6 +1287,7 @@ namespace ClaudeMeter
         void OpenWindow(string which)
         {
             foreach (Form f in Application.OpenForms) if (f is IronForm) { Native.Front(f.Handle); return; }
+            IntPtr from = Native.GetForegroundWindow(); // the window you came from gets the keyboard back afterwards
             switch (which)
             {
                 case "themes": using (var f = new ThemeForm(settings, PickTheme)) f.ShowDialog(); break;
@@ -1296,6 +1297,7 @@ namespace ClaudeMeter
                 case "setup": OpenSetup(); break;
                 default: return;
             }
+            if (from != IntPtr.Zero && from != Handle) Native.Front(from);
             settings.Save();
             Redraw();
         }
@@ -1494,10 +1496,18 @@ namespace ClaudeMeter
         {
             lines.Add("Click to close.");
             notice.Hide();
-            warning.Say(title, lines.ToArray(), 0, Rectangle.Empty);
+            warning.Say(title, lines.ToArray(), 0, Beside());
         }
 
-        void Notify(string title, string text) { notice.Say(title, new[] { text }, 10, Rectangle.Empty, warning.Visible ? warning.Tall : 0); }
+        void Notify(string title, string text) { notice.Say(title, new[] { text }, 10, warning.Visible ? Rectangle.Empty : Beside(), warning.Visible ? warning.Tall : 0); }
+
+        // Notices come up in the corner by the clock. When the bar lies there, they go above it instead of over its numbers.
+        Rectangle Beside()
+        {
+            Rectangle area = Screen.PrimaryScreen.WorkingArea;
+            var corner = new Rectangle(area.Right - Iron.Px(400), area.Bottom - Iron.Px(190), Iron.Px(400), Iron.Px(190));
+            return Visible && !settings.InTray && Bounds.IntersectsWith(corner) ? Bounds : Rectangle.Empty;
+        }
 
         void CheckForUpdate(bool asked)
         {
@@ -1892,12 +1902,11 @@ namespace ClaudeMeter
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
         [DllImport("user32.dll")] static extern bool AttachThreadInput(uint mine, uint its, bool on);
         [DllImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")] static extern uint ThreadOf(IntPtr h, IntPtr none);
-        [DllImport("user32.dll", EntryPoint = "GetForegroundWindow")] static extern IntPtr InFront();
         [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
 
         public static void Front(IntPtr h)
         {
-            IntPtr f = InFront();
+            IntPtr f = GetForegroundWindow();
             if (f == h) return;
             uint mine = GetCurrentThreadId(), its = f == IntPtr.Zero ? 0 : ThreadOf(f, IntPtr.Zero);
             bool tied = its != 0 && its != mine && AttachThreadInput(mine, its, true); // Windows only lets the program in front hand the keyboard on
@@ -1923,7 +1932,7 @@ namespace ClaudeMeter
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string kind, string name);
         [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
         [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
-        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int process);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder text, int max);
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hgt, int flags);

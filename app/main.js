@@ -64,7 +64,9 @@ const menu = () => tray?.setContextMenu(Menu.buildFromTemplate([
 const BOOT = "$l=New-Object Collections.Generic.List[string];while(($x=[Console]::In.ReadLine()) -ne '#RUN#'){$l.Add($x)};. ([scriptblock]::Create($l -join [char]10))";
 const POWERSHELL = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : 'powershell.exe';
 const startHelper = id => {
-  stopHelper(); const c = spawn(POWERSHELL, ['-NoLogo', '-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-Command', BOOT], { windowsHide: true }); const me = helper = { id, c };
+  // Windows ends every program that this one started the moment this one is gone, also after a crash. The helper has to outlive that: it hangs up, puts Claude's window back and starts this program again. One step further away (below a cmd.exe) it does
+  stopHelper(); const how = ['-NoLogo', '-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-Command'];
+  const c = process.platform === 'win32' ? spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe'), ['/d', '/s', '/c', '""' + POWERSHELL + '" ' + how.join(' ') + ' "' + BOOT + '""'], { windowsHide: true, windowsVerbatimArguments: true }) : spawn(POWERSHELL, [...how, BOOT], { windowsHide: true }); const me = helper = { id, c };
   c.stdout.setEncoding('utf8'); c.stderr.setEncoding('utf8'); c.stdin.on('error', () => {});
   c.stdout.on('data', d => send('helper', id, 'out', d)); c.stderr.on('data', d => send('helper', id, 'err', d));
   c.on('error', e => { if (helper === me) helper = null; send('helper', id, 'error', e.message); });
