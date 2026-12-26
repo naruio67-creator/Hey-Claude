@@ -52,6 +52,9 @@ namespace ClaudeMeter
             }
         }
 
+        // Asks Hey Claude to open its window. This program was just clicked, so it may put a window in front, and it passes that right on.
+        public static void Open(string page) { Native.AllowSetForegroundWindow(-1); Say("open", page); }
+
         // The same, but only when it is news.
         public static void Tell(string what, object more)
         {

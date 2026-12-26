@@ -1603,7 +1603,7 @@ namespace ClaudeMeter
             if (menu.Items.Count > 0) menu.Items.Add(new ToolStripSeparator());
 
             if (update != null) Add("Update to " + update.Version, false, delegate { InstallUpdate(); });
-            if (Host.On) Add("Open Hey Claude", false, delegate { Host.Say("open", "home"); });
+            if (Host.On) Add("Open Hey Claude", false, delegate { Host.Open("home"); });
             Add(settings.InTray ? "Open the full bar" : Host.On ? "Shrink to the taskbar" : "Shrink to tray", false, delegate { SetInTray(!settings.InTray); });
             Add("Refresh now", false, delegate { BeginRead(); });
             var every = new ToolStripMenuItem("Refresh by itself");
@@ -1620,7 +1620,7 @@ namespace ClaudeMeter
             menu.Items.Add(every);
             Add("Open Claude usage page", false, delegate { Process.Start("https://claude.ai/settings/usage"); });
             menu.Items.Add(new ToolStripSeparator());
-            if (Host.On) Add("Themes...", false, delegate { Host.Say("open", "themes"); });
+            if (Host.On) Add("Themes...", false, delegate { Host.Open("themes"); });
             Add("Animate the theme", settings.Animate, delegate { settings.Animate = !settings.Animate; });
             Add("Transparency...", false, delegate { using (var f = new TransparencyForm(settings, CurrentView(), DrawMeter)) f.ShowDialog(); });
             Add("Show percent used instead of left", settings.ShowUsed, delegate { settings.ShowUsed = !settings.ShowUsed; });
@@ -1859,6 +1859,7 @@ namespace ClaudeMeter
             return true;
         }
 
+        [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int process);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int most);
         static string Title(IntPtr window) { var t = new StringBuilder(64); GetWindowText(window, t, 64); return t.ToString(); }
 

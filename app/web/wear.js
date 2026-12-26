@@ -26,12 +26,13 @@ const paint = now => {
 };
 const loop = now => { raf = 0; if (!seen() || !moves()) return; if (now - last >= (document.hasFocus() ? swift ? 15 : 30 : swift ? 30 : 45)) { last = now; paint(now); } raf = requestAnimationFrame(loop); };   // slower while you work in another window
 const go = () => { if (seen()) { paint(performance.now()); if (!raf && moves()) raf = requestAnimationFrame(loop); } };
-let wide = 0; addEventListener('resize', () => { clearTimeout(wide); wide = setTimeout(() => { build(); go(); }, 120); }); document.addEventListener('visibilitychange', go); still.onchange = go;
+let wide = 0; addEventListener('resize', () => { clearTimeout(wide); wide = setTimeout(() => { build(); go(); }, 120); }); document.addEventListener('visibilitychange', go); still.onchange = () => { hc.tell(drift()); go(); };
 
 // ---- putting it on: the window's colours, the pop-up's and the meter's ----
 const light = () => root.dataset.theme === 'light';
-const popup = () => { // the pop-up knows its colours by their places in this line
-  const t = worn(); if (!t) return 'paint none'; const v = vars(t), k = v.glass; return 'paint ' + [k, v.edge, v.acc, v.ink, v.dusk, v.dusk, mix(k, v.ink, .16), v.said, v.soft, v.acc, t.l ? '#ffffff' : mix(k, v.ink, .1), t.l ? mix(k, '#ffffff', .4) : mix(k, '#000000', .16), mix(k, v.ink, .26), v.sel, v.ink, v.dusk, mix(v.dusk, k, .2), v.deep, mix(v.acc, k, .35), mix(k, t.c[1], t.l ? .5 : .72)].map(x => x.slice(1)).join(' ');
+const lum = c => { const [r, g, b] = hex(c).map(x => (x /= 255) <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; }, apart = (a, b) => (Math.max(lum(a), lum(b)) + .05) / (Math.min(lum(a), lum(b)) + .05);
+const popup = () => { // the pop-up knows its colours by their places in this line. It is see-through, so its background is made as dark (or as light) as the words need over a white (or black) window
+  const t = worn(); if (!t) return 'paint none'; const v = vars(t); let k = v.glass; for (let i = 0; i < 14 && apart(v.said, mix(t.l ? '#000000' : '#ffffff', k, .7)) < 4.6; i++) k = mix(k, t.l ? '#ffffff' : '#000000', .1); return 'paint ' + [k, v.edge, v.acc, v.ink, v.dusk, v.dusk, mix(k, v.ink, .16), v.said, v.soft, v.acc, t.l ? '#ffffff' : mix(k, v.ink, .1), t.l ? mix(k, '#ffffff', .4) : mix(k, '#000000', .16), mix(k, v.ink, .26), v.sel, v.ink, v.dusk, mix(v.dusk, k, .2), v.deep, mix(v.acc, k, .35), mix(k, t.l ? t.c[1] : mix(k, '#000000', .5), t.l ? .2 : .72)].map(x => x.slice(1)).join(' ');
 };
 const drift = () => { // and what moves in it: the petals, stars or rain of the theme, with their outlines
   const t = worn(), l = t && moves() ? t.m.split(';').map(x => x.trim()).filter(x => /^(fall|rise|twinkle|streak) /.test(x)).slice(0, 3) : []; if (!l.length) return 'drift none';
@@ -50,7 +51,7 @@ const GROUPS = ['All', 'Battle', 'Space', 'Magic', 'TV', 'Anime', 'Warhammer'], 
 const cards = new Map(), pages = $('themeCards'), near = new IntersectionObserver(l => { for (const e of l) if (e.isIntersecting) { near.unobserve(e.target); cards.get(e.target).draw(9); } }, { root: $('screens'), rootMargin: '300px' });
 const make = t => {
   const b = document.createElement('button'), p = document.createElement('canvas'), n = document.createElement('span'), a = document.createElement('small'); b.className = 'tcard'; b.dataset.set = t.s; n.textContent = t.n; a.textContent = t.a; b.append(p, n, a); b.style.cssText = `--a:${t.c[3]};--i:${t.c[2]};background:linear-gradient(${t.c[0]},${t.c[1]})`;
-  let s = null, run = 0, bars = null; const draw = time => {
+  let s = null, run = 0; const draw = time => {
     const w = p.clientWidth || 200, h = p.clientHeight || 124, d = Math.min(2, devicePixelRatio || 1), q = p.getContext('2d'); if (!s || p.width !== Math.round(w * d)) { p.width = Math.round(w * d); p.height = Math.round(h * d); s = new Scene(t, { unit: d * 1.15, size: 1.1, many: .9, fast: 1.1, dial: [38 * d, 38 * d] }); }
     q.clearRect(0, 0, p.width, p.height); Scene.texture(q, t, p.width, p.height, d * 1.1); s.draw(q, p.width, p.height, time); const f = q.createLinearGradient(0, p.height * .4, 0, p.height * .82); f.addColorStop(0, t.c[1] + '00'); f.addColorStop(1, t.c[1] + (t.l ? 'd8' : 'c4')); q.fillStyle = f; q.fillRect(0, 0, p.width, p.height); q.save(); q.scale(d, d); q.lineWidth = 4; q.lineCap = 'round'; q.strokeStyle = t.c[2] + '30'; q.beginPath(); q.arc(38, 38, 24, 0, 7); q.stroke(); q.strokeStyle = t.c[3]; q.beginPath(); q.arc(38, 38, 24, -Math.PI / 2, 2.3); q.stroke();
     if (t.g.length) Scene.sign(q, t, 38, 38, 15.5); else { q.lineWidth = 4.2; q.strokeStyle = t.c[3]; for (const [x, r] of [[-8, 8], [0, 2], [8, 8]]) { q.beginPath(); q.moveTo(38 + x, 38 - r); q.lineTo(38 + x, 38 + r); q.stroke(); } } q.restore();
@@ -66,13 +67,14 @@ new MutationObserver(() => { if (!$('themes').hidden) page(); }).observe($('them
 $('lucky').onclick = () => { const rest = [...cards].filter(([b, { t }]) => !b.hidden && t.n !== (set.wear || OWN)); if (rest.length) { const [b, { t }] = rest[Math.floor(Math.random() * rest.length)]; wear(t.n); b.scrollIntoView({ block: 'center', behavior: still.matches ? 'auto' : 'smooth' }); } };
 
 // ---- a new one every few hours ----
-const next = () => { if (!set.turn) return; if (!set.turnAt) { set.turnAt = Date.now(); hc.keep(); } if (Date.now() - set.turnAt < set.turn * 36e5) return; set.turnAt = Date.now(); const i = all.findIndex(t => t.n === set.wear); wear(all[(i + 1 + Math.floor(Math.random() * (all.length - 1))) % all.length].n); };
+const next = () => { if (!set.turn || hc.talking()) return; if (!set.turnAt) { set.turnAt = Date.now(); hc.keep(); } if (Date.now() - set.turnAt < set.turn * 36e5) return; set.turnAt = Date.now(); const i = all.findIndex(t => t.n === set.wear); wear(all[(i + 1 + Math.floor(Math.random() * (all.length - 1))) % all.length].n); };
 const TURNS = [1, 3, 6, 12, 24]; $('turn').value = String(set.turn || 0); $('turn').onchange = e => { set.turn = +e.target.value; set.turnAt = Date.now(); hc.keep(); }; setInterval(next, 60000);
 $('moving').checked = set.move !== false; $('moving').onchange = e => { set.move = e.target.checked; hc.keep(); hey.call('meter-tell', 'animate ' + (set.move ? 'on' : 'off')); hc.tell(drift()); go(); };
 
+if (set.wear && !worn()) set.wear = '';   // a theme that is no longer there
 let met = false;   // met: the meter has said what it wears since it was switched on
 window.wear = {
-  put, light: () => worn() ? !!worn().l : null, covered: on => { under = on; go(); }, popup, orders: () => [popup(), drift()],
+  put, covered: on => { under = on; go(); }, popup, orders: () => [popup(), drift()],
   // The meter says which theme it wears. The window leads and the meter follows, except once: a theme that the meter had before the two belonged together is taken over.
   meter: (name, turns, moves) => {
     if (!name) { met = false; return; } if (turns) { if (!set.turn) { set.turn = TURNS.reduce((a, b) => Math.abs(b - turns) < Math.abs(a - turns) ? b : a); set.turnAt = Date.now(); hc.keep(); $('turn').value = String(set.turn); } hey.call('meter-tell', 'turn off'); }

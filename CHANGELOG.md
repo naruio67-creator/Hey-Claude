@@ -2,6 +2,31 @@
 
 Everything that changed in Hey Claude for Windows, newest first. Installed copies update themselves; you can also press **Settings, Updates, Check now**.
 
+## 5.2 (2026-12-25)
+
+**New**
+- **50 new themes.** Samurai and ninjas, space and robots, magic and spirits, and TV evenings from crime to western. Each has a name, a sign and a movement that were made up for this app. With the 22 from before and the purple, there are 73.
+- **One theme for everything.** One click dresses this window, the typing pop-up and the meter. Petals fall, rain comes down and planets circle, in all three, always behind the words.
+- **The Themes page,** under **Settings, Look, Theme**: every theme as a small picture that moves when you point at it, in groups. **Surprise me** picks one for you, and if you like, a new one comes by itself every few hours or every day.
+- **A big window shows more.** The button is in the middle, how much you have left is on its left, and your last answers are on its right. Settings keeps its list next to the page you are on.
+- **Full screen** with F11, or with the button at the bottom left. Esc goes back. "Hey Claude" works there as always.
+
+**Better**
+- **The 22 older themes** are sharper, and got smoke, sparks and light behind the words. Their signs are the same as before.
+- **Claude's window stays where it is.** When you talk or type in the pop-up, it no longer comes forward, not even for a moment.
+- The pop-up steps aside for the meter instead of lying over it.
+
+**Fixed**
+- **Lost letters in the typing pop-up.** If you typed on while a message was being sent, a letter could go missing, because Claude's window had the keyboard for a few thousandths of a second.
+
+**Good to know**
+- If your meter wore one of the older themes, the window and the pop-up put it on too, once, after this update. You can change it on the Themes page.
+- Don't like the movement? Switch it off on the Themes page. If you asked Windows for less motion, everything stands still anyway.
+- The Warhammer 40,000 and anime themes are unofficial fan tributes.
+
+**For the report**
+- When Claude's window had to be brought forward after all, and why.
+
 ## 5.0 (2026-12-25)
 
 **New**
