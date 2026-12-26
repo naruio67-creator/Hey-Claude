@@ -1,10 +1,6 @@
-b1
-b2
-v
-a8
-a7
-t1 one theme
-t3
-m1
-g3
+all
 +meter
+u1
+look the
+p1
+p3

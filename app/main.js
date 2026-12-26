@@ -33,6 +33,8 @@ const show = why => { if (!win) return; if (!win.isVisible() || win.isMinimized(
 const tuck = why => { wrote('hidden: ' + why); away = true; win.hide(); try { helper?.c.stdin.write('front\n'); } catch {} };
 const stayAway = () => { if (away && win && !win.isDestroyed() && win.isVisible()) { wrote('came up by itself, hidden again'); win.hide(); try { helper?.c.stdin.write('front\n'); } catch {} } };
 const seen = () => send('seen', win.isVisible() && !win.isMinimized());
+// On a screen larger than full HD the page grows with the window, instead of standing small in the middle of it.
+const grow = () => { if (!win || win.isDestroyed()) return; const [w, h] = win.getContentSize(), z = Math.max(1, Math.min(2, Math.round(Math.min(w / 1920, h / 1000) * 20) / 20)); if (Math.abs(win.webContents.getZoomFactor() - z) > .01) win.webContents.setZoomFactor(z); };
 const spot = () => { // the last place, if a screen is still there
   const b = kept.bounds; if (!b) return { width: 900, height: 700 };
   const { screen } = require('electron'), ok = screen.getAllDisplays().some(({ workArea: w }) => b.x + 80 < w.x + w.width && b.x + b.width - 80 > w.x && b.y >= w.y - 10 && b.y + 40 < w.y + w.height);
@@ -47,7 +49,7 @@ const open = hidden => {
   win.on('minimize', () => { if (offBar) { tuck('minimized, kept off the taskbar'); tellOnce(); } });
   win.on('focus', stayAway); win.on('restore', stayAway); setInterval(stayAway, 700);
   for (const x of ['show', 'hide', 'minimize', 'restore']) win.on(x, seen);
-  win.on('enter-full-screen', () => send('full', true)); win.on('leave-full-screen', () => send('full', false));
+  win.on('enter-full-screen', () => send('full', true)); win.on('leave-full-screen', () => send('full', false)); win.on('resize', grow); win.webContents.on('did-finish-load', grow);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); win.webContents.on('will-navigate', e => e.preventDefault());
   win.webContents.on('did-start-navigation', d => { if (d.isMainFrame && !d.isSameDocument) stopHelper(); });
   win.webContents.on('render-process-gone', (e, d) => { wrote('the screen part stopped and starts again: ' + d.reason + ' ' + d.exitCode); if (!quitting) setTimeout(() => win && !win.isDestroyed() && win.loadURL(HOME), 1000); });
