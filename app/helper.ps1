@@ -1147,6 +1147,19 @@ function Join-Text($texts, $live) { # puts the pieces of a message back together
   }
   return $sb.ToString()
 }
+# An answer that is being written changes faster than it can be walked through word by word, and a long one then breaks off somewhere. The page hands out its text in one go, too: whole every time, and ten times as fast.
+$liveDoc = $null; $liveOk = 0; $grouped = $false      # liveOk: 1 its text starts like the pieces do, so it can be trusted for this answer; -1 it does not
+function One-Go($m) {
+  try {
+    if (-not $script:liveDoc) {
+      $walk = [Windows.Automation.TreeWalker]::RawViewWalker; $x = $m
+      while ($x) { $p = $null; if ($x.TryGetCurrentPattern([Windows.Automation.TextPattern]::Pattern, [ref]$p) -and $x.Current.ControlType -eq $CT::Document) { $script:liveDoc = $p; break }; $x = $walk.GetParent($x) }
+    }
+    if (-not $script:liveDoc) { return '' }
+    $lines = $script:liveDoc.RangeFromChild($m).GetText(-1) -split '[\r\n]+' | ForEach-Object { ($_ -replace '[\uFFFC\u200B]', '').Trim() } | Where-Object { $_ -and $_ -notmatch $whenLabel }
+    return ($lines -join "`n")
+  } catch { $script:liveDoc = $null; return '' }
+}
 function Read-Chat($handle) {
   $c = New-Object System.Windows.Automation.CacheRequest
   $c.Add($AE::NameProperty); $c.Add($AE::ControlTypeProperty); $c.Add($AE::IsEnabledProperty); $c.Add($AE::BoundingRectangleProperty)
@@ -1164,7 +1177,10 @@ function Read-Chat($handle) {
       } elseif ($n -match '^Message \d+' -or $n -eq 'Currently streaming message') { [void]$msgs.Add($e) }
     }
     for ($i = $msgs.Count - 1; $i -ge 0 -and $i -ge $msgs.Count - 4 -and -not ($r.said -and $r.reply); $i--) {
-      $live = $msgs[$i].Cached.Name -match 'streaming'
+      $live = $msgs[$i].Cached.Name -match 'streaming'; $go = ''
+      if ($live) {
+        $go = One-Go $msgs[$i]; if ($go -and $script:liveOk -eq 1) { $r.streaming = $true; if (-not $r.reply -and -not $r.said) { $r.reply = $go }; continue }
+      } elseif ($i -eq $msgs.Count - 1) { $script:liveOk = 0; $script:liveDoc = $null }
       $t = @($msgs[$i].FindAll($TS::Descendants, $isText)); $first = ''
       foreach ($x in $t) { $first = ([string]$x.Cached.Name).Trim(); if ($first) { break } }
       if (-not $first) { if ($live) { $r.streaming = $true }; continue }
@@ -1174,10 +1190,11 @@ function Read-Chat($handle) {
         if (@($rest | Where-Object { ([string]$_.Cached.Name).Trim() -and ([string]$_.Cached.Name).Trim() -notmatch $whenLabel }).Count) { $t = $rest }
       }
       $text = (Join-Text $t $live) -replace '^(You said|Claude responded): ', ''
+      if ($live -and $go -and $script:liveOk -eq 0 -and $text.Length -ge 12) { $few = Squash $text; $few = $few.Substring(0, [Math]::Min(24, $few.Length)); $script:liveOk = $(if ((Squash $go).StartsWith($few)) { 1 } else { -1 }); if ($script:liveOk -lt 0) { Say 'note' 'the answer in one go starts another way, so it is read in pieces' } }
       if ($mine) { if (-not $r.said) { $r.said = $text -replace '\s+', ' '; $r.saidKey = ($msgs[$i].Cached.Name -replace ' of \d+.*$', '') + '|' + $r.said } } elseif (-not $r.reply -and -not $r.said) { $r.reply = $text }
     }
-    $r.how = $msgs.Count
-    if ($msgs.Count -eq 0) { # messages are not grouped the usual way: go by the hidden "You said" and "Claude responded" labels instead
+    $r.how = $msgs.Count; if ($msgs.Count) { $script:grouped = $true }
+    if ($msgs.Count -eq 0 -and -not $script:grouped) { # messages are not grouped the usual way: go by the hidden "You said" and "Claude responded" labels instead
       $t = @($AE::FromHandle($handle).FindAll($TS::Descendants, $isText) | ForEach-Object { ([string]$_.Cached.Name).Trim() } | Where-Object { $_ })
       $u = -1; for ($i = $t.Count - 1; $i -ge 0; $i--) { if ($t[$i] -like 'You said: *') { $u = $i; break } }
       if ($u -ge 0) {
