@@ -13,7 +13,7 @@ Everything that changed in Hey Claude for Windows, newest first. Installed copie
 
 **Better**
 - **The 22 older themes** are sharper, and got smoke, sparks and light behind the words. Their signs are the same as before.
-- **Claude's window stays where it is.** When you talk or type in the pop-up, it no longer comes forward, not even for a moment.
+- **Claude's window stays where it is.** When you talk or type in the pop-up, it no longer comes forward, not even for a moment. Only when Claude is closed down to its icon by the clock does it have to open first. You don't see that, but it can hold the keyboard for up to half a second.
 - The pop-up steps aside for the meter instead of lying over it.
 
 **Fixed**
