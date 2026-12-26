@@ -67,6 +67,7 @@ Things that are easy to get wrong:
 
 1. Change the files in `app/` and raise the version in `app/package.json` and in `app/web/app.js`. If `meter/` changed, build it and copy `HeyClaudeMeter.exe` to `app/meter/`.
 2. Test it. The workflow "Glitch test" runs the known trouble cases on a real Windows machine.
+   The branch `lab-3` tries the update itself before it is online: `build/five.mjs` installs the version people have, points it to another feed (`updates/six.json` on that branch), and watches it turn into the new one with the meter on. Its pictures showed what no other check had: a rule with an id inside `:is()` counts as strong as the id, so the buttons on cards had lost their colour in every theme.
 3. Commit `app/` and note that commit's id.
 4. Run `python3 build/feed.py <that commit> "<what is new, one or two short sentences>"`, commit `updates/latest.json` and push. Installed copies pick it up within a day, or at once with Settings, Check now.
 5. "Make the setup file" builds and tries the installer. Attach the result to a new release by hand.
