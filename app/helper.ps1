@@ -290,7 +290,7 @@ public static class Hc {
 }
 '@
   [Hc]::HideConsole()
-  Add-Type -IgnoreWarnings -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
+  Add-Type -IgnoreWarnings -ReferencedAssemblies System.Windows.Forms, System.Drawing, Accessibility -TypeDefinition @'
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -361,6 +361,32 @@ public static class Sound {
     }
     lock (gate) { if (!on) run = null; }
   }
+}
+
+// Pressing a button and writing in a box without taking the keyboard. UI Automation gives a button the keyboard before it presses it, and with it the button's window comes to the front for a moment: a letter typed just then is lost,
+// and a window you have open flickers (its AutoSetFocus does not change that for a program like Claude). The accessibility from before UI Automation leaves the front alone. The same button is found there by its place on the screen, and checked by its name.
+public static class Quiet {
+  [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr h, uint what, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out object acc);
+  delegate bool Each(IntPtr h, IntPtr l); [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, Each p, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+  [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; } [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  static string Tidy(string s) { return System.Text.RegularExpressions.Regex.Replace(s ?? "", "\\s+", " ").Trim(); }
+  static int Role(Accessibility.IAccessible a) { try { object r = a.get_accRole(0); return r is int ? (int)r : 0; } catch { return 0; } }
+  static Accessibility.IAccessible At(IntPtr top, int x, int y, string name, bool box) {
+    List<IntPtr> pages = new List<IntPtr>(); name = Tidy(name); if (name.Length == 0) return null;
+    EnumChildWindows(top, delegate(IntPtr h, IntPtr l) { System.Text.StringBuilder b = new System.Text.StringBuilder(64); GetClassName(h, b, 64); RECT r; if (b.ToString() == "Chrome_RenderWidgetHostHWND" && GetWindowRect(h, out r) && x >= r.L && x < r.R && y >= r.T && y < r.B) pages.Add(h); return true; }, IntPtr.Zero);
+    foreach (IntPtr h in pages) {
+      object o; Guid g = new Guid("618736E0-3C3D-11CF-810C-00AA00389B71"); if (AccessibleObjectFromWindow(h, 0xFFFFFFFC, ref g, out o) != 0) continue; Accessibility.IAccessible a = o as Accessibility.IAccessible;
+      for (int i = 0; i < 20 && a != null; i++) { Accessibility.IAccessible b = null; try { b = a.accHitTest(x, y) as Accessibility.IAccessible; } catch { } if (b == null || b == a) break; a = b; }      // down to the innermost thing at this place
+      for (int i = 0; i < 8 && a != null; i++) { // and up again to the button or the box itself
+        int role = Role(a); string n = null; try { n = a.get_accName(0); } catch { } if ((box ? role == 42 : role != 41 && role != 0) && Tidy(n) == name) return a; try { a = a.accParent as Accessibility.IAccessible; } catch { a = null; }
+      }
+    }
+    return null;
+  }
+  // false: it is not to be found this way, so nothing was done
+  public static bool Press(IntPtr top, double x, double y, string name) { Accessibility.IAccessible a = At(top, (int)x, (int)y, name, false); if (a == null) return false; string does = null; try { does = a.get_accDefaultAction(0); } catch { } if (string.IsNullOrEmpty(does)) return false; a.accDoDefaultAction(0); return true; }
+  public static bool Write(IntPtr top, double x, double y, string name, string text) { Accessibility.IAccessible a = At(top, (int)x, (int)y, name, true); if (a == null) return false; a.set_accValue(0, text); return true; }
 }
 
 // The small pop-up: a dark bar that never takes the keyboard away from what you are doing, unless you type in it.
@@ -699,14 +725,19 @@ function Buttons($handle, $what = $isButton) {
   $c = New-Object System.Windows.Automation.CacheRequest
   $c.Add($AE::NameProperty); $c.Add($AE::IsEnabledProperty)
   $on = $c.Activate()
-  try { foreach ($b in $AE::FromHandle($handle).FindAll($TS::Descendants, $what)) { New-Object psobject -Property @{ El = $b; Name = (([string]$b.Cached.Name) -replace '\s+', ' ').Trim(); On = $b.Cached.IsEnabled } } } finally { $on.Dispose() }
+  try { foreach ($b in $AE::FromHandle($handle).FindAll($TS::Descendants, $what)) { New-Object psobject -Property @{ El = $b; Win = $handle; Name = (([string]$b.Cached.Name) -replace '\s+', ' ').Trim(); On = $b.Cached.IsEnabled } } } finally { $on.Dispose() }
 }
 function Pick($buttons, $patterns, $avoid) {
   foreach ($p in $patterns) { foreach ($b in $buttons) { if ($b.Name.Length -le 40 -and $b.Name -match $p -and -not ($avoid -and $b.Name -match $avoid)) { return $b } } }
   return $null
 }
-function Press($b) {
-  $p = $null
+# Presses without bringing Claude's window to the front (see Quiet). $front: the usual way, which does, for what may need it: starting voice mode and its microphone, and a second try after a press that did nothing.
+$hushed = $false      # whether the last press or the last writing was a quiet one
+function Press($b, $front) {
+  $p = $null; $script:hushed = $false
+  if (-not $front -and $b.Win) {
+    $r = $b.El.Current.BoundingRectangle; if (-not $r.IsEmpty -and $r.Width -gt 1 -and [Quiet]::Press($b.Win, $r.X + $r.Width / 2, $r.Y + $r.Height / 2, $b.El.Current.Name)) { $script:hushed = $true; return }
+  }
   if ($b.El.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$p)) { $p.Invoke(); return }
   if ($b.El.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$p)) { $p.Toggle(); return }
   throw ('The button "' + $b.Name + '" could not be pressed')
@@ -727,11 +758,11 @@ function Page-Title($handle) { # the chat's own name, which its line in the side
   return ''
 }
 # A chat in Claude's own sidebar: pressing it changes the page without pulling Claude to the front, as a link from outside does.
-function Press-Chat($handle, $url) {
+function Press-Chat($handle, $url, $front) {
   try {
-    if (Is-New $url) { $n = Pick @(Buttons $handle $isPressable) @('^new chat', '^new$') $null; if ($n) { Press $n; return $true }; return $false }
+    if (Is-New $url) { $n = Pick @(Buttons $handle $isPressable) @('^new chat', '^new$') $null; if ($n) { Press $n $front; return $true }; return $false }
     $id = ($url -split '/')[-1]; if ($id.Length -lt 12) { return $false }
-    foreach ($e in $AE::FromHandle($handle).FindAll($TS::Descendants, $isLink)) { $p = $null; if ($e.TryGetCurrentPattern($VP, [ref]$p) -and ([string]$p.Current.Value) -like "*$id*") { Press (New-Object psobject -Property @{ El = $e; Name = 'a chat' }); return $true } }
+    foreach ($e in $AE::FromHandle($handle).FindAll($TS::Descendants, $isLink)) { $p = $null; if ($e.TryGetCurrentPattern($VP, [ref]$p) -and ([string]$p.Current.Value) -like "*$id*") { Press (New-Object psobject -Property @{ El = $e; Win = $handle; Name = 'a chat' }) $front; return $true } }
   } catch { }
   return $false
 }
@@ -771,9 +802,9 @@ function Words-In($box) {
 }
 function Box-Raw($handle) { $p = $null; try { $e = Find-Box $handle; if ($e -and $e.TryGetCurrentPattern($VP, [ref]$p)) { return (([string]$p.Current.Value) -replace '\s+', ' ').Trim() } } catch { }; return '' }      # with the grey words: "Connecting...", "Listening... or type a message"
 function Box-Words($handle) { try { return Words-In (Find-Box $handle) } catch { return '' } }
-function Fill-Box($handle, $text) { # puts the words in without needing the keyboard
-  $e = Find-Box $handle; if (-not $e) { return $false }; $p = $null
-  try { if (-not $e.TryGetCurrentPattern($VP, [ref]$p) -or $p.Current.IsReadOnly) { return $false }; $p.SetValue($text); return $true } catch { return $false }
+function Fill-Box($handle, $text, $front) { # puts the words in without needing the keyboard. $front: the usual way, for when the quiet one did nothing
+  $e = Find-Box $handle; if (-not $e) { return $false }; $p = $null; $script:hushed = $false
+  try { if (-not $e.TryGetCurrentPattern($VP, [ref]$p) -or $p.Current.IsReadOnly) { return $false }; if (-not $front) { $r = $e.Current.BoundingRectangle; if (-not $r.IsEmpty -and $r.Width -gt 1 -and [Quiet]::Write($handle, $r.X + $r.Width / 2, $r.Y + $r.Height / 2, $e.Current.Name, $text)) { $script:hushed = $true; return $true } }; $p.SetValue($text); return $true } catch { return $false }
 }
 function Focus-Box($handle) { $e = Find-Box $handle; if ($e) { try { $e.SetFocus() } catch { } } }
 function Squash($t) { ([string]$t) -replace '\s+', '' }
@@ -868,6 +899,7 @@ function Go-New($h, $b) {
   Note-Home; if (-not $b) { try { $b = @(Buttons $h $isPressable) } catch { $b = @() } }
   $n = Pick $b @('^new chat', '^new$') $null
   if ($n) { try { Press $n } catch { $n = $null } }
+  if ($n -and $script:hushed) { if (Wait-Page $h $isNew 1100) { return $true }; if (Quit) { return $false }; Say 'note' 'new chat: a quiet press did nothing'; try { Press $n $true } catch { $n = $null } }
   if ($n -and (Wait-Page $h $isNew 2500)) { return $true }
   if (Quit) { return $false }
   Open-Link 'https://claude.ai/new'; return (Wait-Page $h $isNew 6000)
@@ -878,10 +910,10 @@ function Go-Chat($h) { # back to your last Hey Claude chat, whichever way gets t
   $goal = $script:lastChat; $there = { param($u) $u -eq $goal }
   if ((Page-Url $h) -eq $goal) { Say 'note' ('same chat: already in ' + (Mask $goal)); Wait-Loaded $h; return $true }
   Note-Home; $tried = @(); $old = ''; try { $old = (Read-Chat $h).saidKey } catch { }
-  foreach ($way in 'sidebar', 'name', 'link') {
-    if (Quit) { return $false }; $did = $false
-    if ($way -eq 'sidebar') { $did = Press-Chat $h $goal } elseif ($way -eq 'name') { $did = Press-Title $h $titles[$goal] } else { Open-Link $goal; $did = $true }
-    if ($did) { $tried += $way; if (Wait-Page $h $there $(if ($way -eq 'link') { 6000 } else { 1800 })) { Say 'note' ('same chat: ' + (Mask $goal) + ' by ' + $way); Wait-Loaded $h $old; return $true } }
+  foreach ($way in 'sidebar', 'sidebar again', 'name', 'link') {
+    if (Quit) { return $false }; $did = $false; if ($way -eq 'sidebar again' -and -not ($tried.Count -and $script:hushed)) { continue }
+    if ($way -like 'sidebar*') { $did = Press-Chat $h $goal ($way -ne 'sidebar') } elseif ($way -eq 'name') { $did = Press-Title $h $titles[$goal] } else { Open-Link $goal; $did = $true }
+    if ($did) { $tried += $way; if (Wait-Page $h $there $(if ($way -eq 'link') { 6000 } elseif ($script:hushed) { 1200 } else { 1800 })) { Say 'note' ('same chat: ' + (Mask $goal) + ' by ' + $way); Wait-Loaded $h $old; return $true } }
   }
   if (-not (Quit)) { $script:lost = $true; Say 'note' ('same chat: could not get to ' + (Mask $goal) + ' by ' + ($tried -join ', ') + '; page: ' + (Mask (Page-Url $h))) }
   return $false
@@ -920,9 +952,9 @@ function Start-Voice($h, $ms) { # presses the voice button and waits until Claud
     if (Voice-On $b) {
       $n = $c.ElapsedMilliseconds; if (-not $mic) { $mic = $n }
       if (-not $mute) { # off from before? on it goes. You are talking already? Then off, until you are done: half a sentence is worse than none, and the app passes on the whole one
-        $m = Pick $b $mutedNames $null; if ($m) { Press $m; Start-Sleep -Milliseconds 300; continue }
-        if (Said-Enough ([Hc]::Words)) { $m = Pick $b $liveNames $null; if ($m -and $m.On) { try { Press $m; $mute = $true; $muteAt = $c.ElapsedMilliseconds; $again = 0 } catch { } } }
-      } elseif ($again -lt 2 -and $c.ElapsedMilliseconds - $muteAt -gt 350) { $m = Pick $b $liveNames $null; if ($m -and $m.On) { $again++; $muteAt = $c.ElapsedMilliseconds; try { Press $m } catch { } } }   # that press did not count
+        $m = Pick $b $mutedNames $null; if ($m) { Press $m $true; Start-Sleep -Milliseconds 300; continue }
+        if (Said-Enough ([Hc]::Words)) { $m = Pick $b $liveNames $null; if ($m -and $m.On) { try { Press $m $true; $mute = $true; $muteAt = $c.ElapsedMilliseconds; $again = 0 } catch { } } }
+      } elseif ($again -lt 2 -and $c.ElapsedMilliseconds - $muteAt -gt 350) { $m = Pick $b $liveNames $null; if ($m -and $m.On) { $again++; $muteAt = $c.ElapsedMilliseconds; try { Press $m $true } catch { } } }   # that press did not count
       $raw = Box-Raw $h; $busy = $raw -match '^(connecting|starting|loading|getting ready|one moment)' -or [bool](Pick $b @('^(connecting|starting|loading)') $null)
       if (-not $stop -and (Pick $b $stopNames 'response|generat|shar')) { $stop = $n }; if (-not $listen -and $raw -match '^listening') { $listen = $n }
       $sure = -not $busy -and ($stop -or $listen)
@@ -938,7 +970,7 @@ function Start-Voice($h, $ms) { # presses the voice button and waits until Claud
     elseif (-not $v -and $menu -and $b.Count -and -not (Pick $b $sideNames $null) -and $b.Count -lt $known.Count) { # neither its own buttons nor the voice button are left: something lies over them
       $n = $c.ElapsedMilliseconds; if (-not $hidden) { $hidden = $n } elseif ($n - $hidden -gt 1300) { return @{ how = 'asks'; mute = $mute; names = ((@($b | ForEach-Object { $_.Name } | Where-Object { $_ -and $_.Length -le 24 -and -not $known.ContainsKey($_) } | Select-Object -Unique -First 6) -join ' | ') -replace '[^\x20-\x7e]', '') } }
     } else { $hidden = 0 }
-    if ($v -and $v.On -and $presses -lt 3 -and ($presses -eq 0 -or $c.ElapsedMilliseconds - $at -gt 3000)) { try { [Sound]::Mark(); Press $v; $presses++; $at = $c.ElapsedMilliseconds } catch { } }
+    if ($v -and $v.On -and $presses -lt 3 -and ($presses -eq 0 -or $c.ElapsedMilliseconds - $at -gt 3000)) { try { [Sound]::Mark(); Press $v $true; $presses++; $at = $c.ElapsedMilliseconds } catch { } }
     Start-Sleep -Milliseconds 60
   }
   return @{ how = $(if ($presses) { 'pressed' } elseif ($b.Count) { 'nobutton' } else { 'nowindow' }); names = (Names $b); mute = $mute }
@@ -961,7 +993,7 @@ function Pass-On($h, $text) {
         $k = ''; try { $k = (Read-Chat $h).saidKey } catch { }; if ($k -and $k -ne $before) { if ($has -eq $want) { [void](Fill-Box $h '') }; return $way }
         if ($has -ne $want) { if ($n - $sentAt -gt 2000) { break }; continue }; if ($n - $sentAt -lt 500) { continue }
       }
-      if ($has -ne $want) { continue }
+      if ($has -ne $want) { if (-not $has -and $script:hushed -and $n -gt 500) { [void](Fill-Box $h $text $true) }; continue }
       $go = $null; try { $go = Pick @(Buttons $h) @('^send( message)?$') $null } catch { }
       if ($go -and $go.On -and $way -ne 'the button') { Press $go; $way = 'the button'; $sentAt = $n }
       elseif ($n -gt 180 -and $enter -lt 2) { # in voice mode Stop sits where the send button would be: then Enter sends it, for which Claude needs the keyboard for a moment. The first press after coming to the front often goes nowhere, so look and press again while it is still there
@@ -980,7 +1012,7 @@ function Hang-Up($h) {
     if ($b.Count -and -not (Voice-On $b)) { Say 'note' ('hung up' + $(if ($did.Count) { ' by ' + ($did -join ', then ') } else { ': it was off already' })); return $true }
     if ($try -lt 2) {
       $x = Pick $b $stopNames 'response|generat|shar'
-      if ($x) { try { Press $x; $did += ('pressing "' + $x.Name + '"') } catch { $did += 'a press that failed' } } else { $did += 'no Stop button' }
+      if ($x) { try { Press $x ($try -gt 0); $did += ('pressing "' + $x.Name + '"') } catch { $did += 'a press that failed' } } else { $did += 'no Stop button' }
     } elseif ($try -eq 2) { # Esc in the message box ends it too
       $f = [Hc]::Foreground(); if ([Hc]::Front($h)) { Focus-Box $h; Start-Sleep -Milliseconds 120; [void][Hc]::PressKey($h, 0x1B); $did += 'Esc' }; if ($f -ne $h) { $s = $script:stage; [Hc]::KeepBack($h, $f, -not ($s -and $s.keep), $(if ($s) { $s.above } else { [IntPtr]::Zero })) }
     } elseif ($try -eq 3) { Note-Home; Open-Link 'https://claude.ai/new'; $did += 'leaving the chat' }   # better than leaving the microphone open
@@ -1107,7 +1139,7 @@ function Begin-Voice($mode, $view, $skipFull, $pad) {
     # Already in a voice chat of your own? Then leave it alone: changing the page or ending it here would cut you off.
     [Hc]::WakeAccessibility($h); try { $b = @(Buttons $h $isPressable) } catch { }
     if (Voice-On $b) {
-      $m = Pick $b $mutedNames $null; if ($m) { try { Press $m } catch { } }
+      $m = Pick $b $mutedNames $null; if ($m) { try { Press $m $true } catch { } }
       Say 'already' ''; if ($full) { [void][Hc]::Front($h) } elseif ($view -eq 'bar') { Message 'You are already in a voice chat with Claude. Press Stop there first.' 5000 }; return
     }
   } else { $h = Find-Claude $(if ($full) { 'full' } else { $mode }); if (-not $h) { if ($script:asked) { $script:asked = $false; [Hc]::NoWords(); Say 'ended' 'you asked how much is left'; return }; [Bar]::Hide(); if (Quit) { Say 'ended' 'closed before it started' } else { Say 'nowindow' ''; Message 'I could not find Claude. Open the Claude app and sign in, then try again.' 7000 }; return }; [Hc]::WakeAccessibility($h); $b = @() }
@@ -1242,7 +1274,7 @@ function Follow-Voice {
   }
   $t.miss = 0; $t.gone = 0; $t.how = $r.how
   if ($t.mute -and -not $t.early -and $now - $t.muteAt -gt 500) { # its microphone was off while you finished your sentence: on again
-    $b = @(); try { $b = @(Buttons $h) } catch { }; $m = Pick $b $mutedNames $null; if ($m) { $t.muteAt = $now; try { Press $m } catch { } } elseif (Pick $b $liveNames $null) { $t.mute = $false; Say 'note' 'microphone on again' }
+    $b = @(); try { $b = @(Buttons $h) } catch { }; $m = Pick $b $mutedNames $null; if ($m) { $t.muteAt = $now; try { Press $m $true } catch { } } elseif (Pick $b $liveNames $null) { $t.mute = $false; Say 'note' 'microphone on again' }
   }
   if ($t.early) { if (-not (Said-All) -and $now - $t.ready -lt 40000) { $t.at = $t.real = $now; return }; if (Hand-Over $t $now 'said before Claude was ready') { return } }
   $quiet = [Sound]::QuietFor; $loud = $quiet -ge 0 -and $quiet -lt 900; if ($loud) { $t.heard = $true }
@@ -1325,7 +1357,7 @@ function Cut-Off($h, $wait) {
   while ($c.ElapsedMilliseconds -lt 9000) {
     $x = $null; $live = $true; try { $x = Pick @(Buttons $h) @('^stop( response| generating| answering| claude)?$') $null; $live = $x -or (Read-Chat $h).streaming } catch { }
     if ($live) { $seen = $true } elseif ($seen -or $c.ElapsedMilliseconds -ge $wait) { if ($did) { Say 'note' ('answer cut off after ' + $c.ElapsedMilliseconds + ' ms, Stop pressed ' + $did + ' times') }; return $true }
-    if ($x -and $x.On -and $c.ElapsedMilliseconds - $at -gt 1500) { Note-Place; try { Press $x; $did++; $at = $c.ElapsedMilliseconds } catch { }; Hold-Back }
+    if ($x -and $x.On -and $c.ElapsedMilliseconds - $at -gt 1500) { Note-Place; try { Press $x ($did -gt 0); $did++; $at = $c.ElapsedMilliseconds } catch { }; Hold-Back }
     if (Quit) { return $false }; Start-Sleep -Milliseconds 60; Hold-Back
   }
   Say 'note' ('the answer did not stop; Stop pressed ' + $did + ' times; buttons: ' + (Names @(Buttons $h))); return $false
@@ -1378,13 +1410,15 @@ function Send-Typed($text) {
         $why = "no send button ($way)"
         for ($i = 0; $i -lt 14; $i++) {
           if (Quit) { [void](Fill-Box $h $had); Hold-Back; End-Talk 'closed'; return }
-          Start-Sleep -Milliseconds 110; $has = Squash (Box-Words $h)
+          Start-Sleep -Milliseconds $(if ($i) { 110 } else { 60 }); $has = Squash (Box-Words $h)
+          if (-not $has -and $i -eq 4 -and $script:hushed) { Say 'note' 'writing quietly did nothing'; Note-Place; [void](Fill-Box $h $text $true); Hold-Back }
           if ($has -and $has -ne $want) { $why = "the box held something else too ($way)"; if ($i % 4 -eq 3) { Note-Place; [void](Fill-Box $h $text); Hold-Back }; continue }   # an old draft, perhaps, or a key that landed there: never send that along
           $u = Page-Url $h; if ($t.sent -and (Is-New $page) -and (Is-Chat $u)) { $page = $u }      # the first message has just made it a chat
           if ($has -and $u -eq $page) {
             $go = Pick @(Buttons $h) @('^send( message)?$') $null
             if ($go -and $go.On) {
-              Note-Place; Press $go; $t.key = ''; $t.reply = ''; $t.busy = $true; $t.at = $t.sent = $t.saidAt = Now; $t.streamed = 0; Say 'sent' $way; $t.kept = $false; if ($script:lost) { $script:lost = $false; [Bar]::Hint('I could not open your last chat, so this is a new one') }
+              Note-Place; Press $go; if ($script:hushed) { for ($j = 0; $j -lt 14 -and (Squash (Box-Words $h)) -eq $want; $j++) { Start-Sleep -Milliseconds 50 }; if ($j -eq 14) { $go = Pick @(Buttons $h) @('^send( message)?$') $null; Say 'note' ('a quiet press did not send it' + $(if ($go) { ', so the usual way' })); if ($go) { Press $go $true } } }
+              $t.key = ''; $t.reply = ''; $t.busy = $true; $t.at = $t.sent = $t.saidAt = Now; $t.streamed = 0; Say 'sent' $way; $t.kept = $false; if ($script:lost) { $script:lost = $false; [Bar]::Hint('I could not open your last chat, so this is a new one') }
               if ($way -eq 'typing') { Start-Sleep -Milliseconds 200 }; Hold-Back; return
             }
           }
