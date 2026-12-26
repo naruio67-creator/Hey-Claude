@@ -2,6 +2,13 @@
 
 Everything that changed in Hey Claude for Windows, newest first. Installed copies update themselves; you can also press **Settings, Updates, Check now**.
 
+## 5.2.1 (2026-12-25)
+
+**Fixed**
+- **Long answers keep coming.** The pop-up sometimes stopped halfway through a long answer and showed the rest only at the end. Now it keeps up the whole way and scrolls along.
+- **A break is not the end.** When Claude stops for a moment, to look something up for example, the pop-up goes on with it afterwards.
+- **Another window over Claude.** If you put a window over Claude's while it answers, the answer in the pop-up no longer stands still.
+
 ## 5.2 (2026-12-25)
 
 **New**

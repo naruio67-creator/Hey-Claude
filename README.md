@@ -63,6 +63,8 @@ One click dresses the window, the pop-up and the meter. The numbers in all pictu
 
 ## What's new in 5.2
 
+**5.2.1** fixes long answers that stopped halfway in the pop-up.
+
 **New**
 - **50 new themes.** Samurai and ninjas, space and robots, magic and spirits, and TV evenings from crime to western. Each has a name, a sign and a movement that were made up for this app. With the 22 from before and the purple, there are 73.
 - **One theme for everything.** One click dresses this window, the typing pop-up and the meter. Petals fall, rain comes down and planets circle, in all three, always behind the words.

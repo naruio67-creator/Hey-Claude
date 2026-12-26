@@ -122,14 +122,16 @@ public static class Hc {
   // While the pop-up works, Claude's window is made fully see-through, and clicks pass through it.
   // Its old style is kept on the window itself, so it can always be put right, even by the next run.
   const string Mark = "HeyClaudeOldStyle";
+  // Over everything. Windows sometimes says yes and does nothing, mostly after another window was maximized over it. With 0x200 (leave the owner alone) it does it, so look and ask again.
+  static bool Lift(IntPtr h) { for (int i = 0; i < 6; i++) { SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, i % 2 == 0 ? 0x13u : 0x213u); if ((GetWindowLong(h, -20) & 8) != 0) return true; } return false; }
   public static bool Veiled(IntPtr h) { return GetProp(h, Mark) != IntPtr.Zero; }
   public static int Was(IntPtr h) { return (int)((GetProp(h, Mark).ToInt64() >> 24) & 3); }   // how it was before: 1 minimized, 2 closed to the clock
   public static bool Veil(IntPtr h) {
-    if (Veiled(h)) { SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x13); return true; }
+    if (Veiled(h)) { Lift(h); return true; }
     int old = GetWindowLong(h, -20);
     if (!SetProp(h, Mark, new IntPtr((old & 0x20) | 0x40000000 | (IsIconic(h) ? 0x01000000 : IsWindowVisible(h) ? 0 : 0x02000000)))) return false;   // never hide what could not be put back
     SetWindowLong(h, -20, old | 0x80000 | 0x20);
-    if (SetLayeredWindowAttributes(h, 0, 0, 2)) { SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x13); return true; }   // over everything, where nobody sees it: Claude's page stands still while other windows cover it
+    if (SetLayeredWindowAttributes(h, 0, 0, 2)) { Lift(h); return true; }   // over everything, where nobody sees it: Claude's page stands still while other windows cover it
     Unveil(h, IntPtr.Zero); return false;
   }
   // Solid again, after going back to its place: under the window it was under before, or else under all of them. The layer itself stays, as taking it off can leave a black window.
@@ -151,7 +153,7 @@ public static class Hc {
   [DllImport("user32.dll")] static extern void NotifyWinEvent(uint what, IntPtr h, int part, int child);
   static int toldAt;
   public static void Afloat(IntPtr h) {
-    if (!Veiled(h) || IsIconic(h)) return; bool sunk = (GetWindowLong(h, -20) & 8) == 0; if (sunk) SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x13);
+    if (!Veiled(h) || IsIconic(h)) return; bool sunk = (GetWindowLong(h, -20) & 8) == 0; if (sunk) Lift(h);
     int ago = unchecked(Environment.TickCount - toldAt); if (sunk || ago < 0 || ago > 900) { toldAt = Environment.TickCount; NotifyWinEvent(0x17, h, 0, 0); }
   }
   public static void Unseen(IntPtr h) {
@@ -230,6 +232,21 @@ public static class Hc {
     IntPtr last = IntPtr.Zero; bool found = false;
     EnumWindows(delegate(IntPtr h, IntPtr l) { if (h == claude) { found = true; return false; } if (Shown(h) && (GetWindowLong(h, -20) & 0x08000088) == 0 && Text(h).Length > 0) last = h; return true; }, IntPtr.Zero);
     return found ? last : IntPtr.Zero;
+  }
+  // Every window that lies over this one, the nearest last.
+  public static IntPtr[] AllAbove(IntPtr claude) {
+    System.Collections.Generic.List<IntPtr> l = new System.Collections.Generic.List<IntPtr>();
+    EnumWindows(delegate(IntPtr h, IntPtr p) { if (h == claude) return false; if (Shown(h) && (GetWindowLong(h, -20) & 0x08000088) == 0 && Text(h).Length > 0) l.Add(h); return true; }, IntPtr.Zero); return l.ToArray();
+  }
+  // What lies over its place on the screen, as one line to compare. Clicks go through a see-through window, so it does not count itself. Neither do things that float over everything, such as the pop-up.
+  public static string Cover(IntPtr h) {
+    RECT r; if (!GetWindowRect(h, out r)) return ""; System.Text.StringBuilder b = new System.Text.StringBuilder();
+    for (int i = 0; i < 7; i++) for (int j = 0; j < 7; j++) { SPOT p = new SPOT(); p.X = r.L + (r.R - r.L) * (2 * i + 1) / 14; p.Y = r.T + (r.B - r.T) * (2 * j + 1) / 14; IntPtr t = GetAncestor(WindowFromPoint(p), 2); if ((GetWindowLong(t, -20) & 0x08000088) == 0) b.Append(i * 7 + j).Append(':').Append(t).Append(' '); }
+    return b.ToString();
+  }
+  // Back to its own place after it was see-through for a while: right under the nearest of the windows that were over it and still are there, or on top when none is.
+  public static void Surface(IntPtr h, IntPtr[] over) {
+    IntPtr up = IntPtr.Zero; foreach (IntPtr o in over) if (Shown(o) && !IsIconic(o)) up = o; Unveil(h, up); if (up == IntPtr.Zero) SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, 0x13);
   }
   // A window a person works in, not a part of Windows such as the taskbar or the Start menu.
   public static bool Real(IntPtr h) {
@@ -518,7 +535,9 @@ public static class Bar {
   public static void Quiet() { Start(); lock (gate) { NoBox(); want = false; cancel = false; clicked = ""; left = -1; } }   // for the modes without the pop-up: forget an X from before
   public static void You(string t, bool isGuess) { lock (gate) { if (Late) return; you = t; guess = isGuess; claude = ""; scroll = 0; fromStart = false; } }
   public static void Claude(string t) { lock (gate) if (!Late) claude = t; }
-  public static void FromStart() { lock (gate) if (!Late && !fromStart) { fromStart = true; scroll = 0; } }   // show a long answer from its first line
+  public static void FromStart() { lock (gate) if (!Late && !fromStart) { fromStart = fromDone = true; scroll = 0; } }
+  static bool fromDone;      // it was not you who scrolled there
+  public static void Follow() { lock (gate) if (!Late && fromDone) { fromDone = fromStart = false; scroll = 0; } }   // show a long answer from its first line
   public static void State(string s) { lock (gate) { if (Late) return; if (s == "type") box = true; if (s != "answer" && s != "think") haltAt = 0; state = s; if (s != "listen" && s != "done") left = -1; } }
   public static void Hint(string t) { lock (gate) if (!Late) hint = t; }
   public static void Left(float v) { lock (gate) left = v; }         // how much of the wait before closing is left, 0 to 1
@@ -725,7 +744,7 @@ public static class Bar {
       }
       lock (gate) { clicked = state == "place" ? "" : open.Contains(e.Location) || state == "ask" ? "open" : ""; opened = clicked == "open"; }      // you go to Claude itself: then it goes at once, also with the mouse on it
     }
-    protected override void OnMouseWheel(MouseEventArgs e) { if (more > 0) lock (gate) { int s = (fromStart ? scroll : more - scroll) + (e.Delta > 0 ? -2 : 2); fromStart = s < more; scroll = fromStart ? Math.Max(0, s) : 0; } }      // scrolled up, it stays at that line while the answer grows; at the end it follows again
+    protected override void OnMouseWheel(MouseEventArgs e) { if (more > 0) lock (gate) { fromDone = false; int s = (fromStart ? scroll : more - scroll) + (e.Delta > 0 ? -2 : 2); fromStart = s < more; scroll = fromStart ? Math.Max(0, s) : 0; } }      // scrolled up, it stays at that line while the answer grows; at the end it follows again
     Size last; int asideX, asideY;      // how far it steps aside, so that it does not lie on the meter
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string kind, string title);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out EDGES r); struct EDGES { public int L, T, R, B; }
@@ -953,8 +972,11 @@ function Mind-Front($since) {
   if ($s.keep) { # it was in view already: only the keyboard matters
     if ([Hc]::Iconic($s.h)) { $s.keep = $false; $s.iconic = $true; Say 'note' 'you minimized Claude, it goes on out of sight'; if ([Hc]::Veil($s.h)) { [Hc]::Unseen($s.h) }; return }
     if ($f -ne $s.h) { $s.held = $false } elseif (-not $s.held) { if ($n - $since -gt 1200 -and [Hc]::Idle() -lt 1200 -and ([Hc]::Over($s.h) -or [Hc]::ByHand())) { $s.held = $true; $s.front = $true; $s.home = ''; $s.draft = '' } else { Hold-Back } }
+    # another window lies right over it now: Claude's page would stand still, and the answer with it. So it goes on see-through, until what covers it changes
+    if ($f -ne $s.h -and $n - [double]$s.looked -gt 500) { $s.looked = $n; if ([Hc]::InView($s.h) -gt 0) { $s.under = 0 } elseif (++$s.under -ge 2) { $s.under = 0; $s.over = [Hc]::AllAbove($s.h); $s.above = [Hc]::Above($s.h); if ($s.over.Count -and [Hc]::Veil($s.h)) { $s.keep = $false; $s.sunk = [Hc]::Cover($s.h) } } }
     return
   }
+  if ($s.sunk -and $f -ne $s.h -and $n - [double]$s.looked -gt 500) { $s.looked = $n; if ([Hc]::Cover($s.h) -ne $s.sunk) { [Hc]::Surface($s.h, $s.over); $s.keep = $true; $s.sunk = ''; return } }
   if ([Hc]::Iconic($s.h)) { Say 'note' 'you clicked Claude on the taskbar'; Stage-Off $true; return }
   [Hc]::Afloat($s.h)
   if ($f -ne $s.h) { $s.held = $false; return }
@@ -1127,6 +1149,19 @@ function Join-Text($texts, $live) { # puts the pieces of a message back together
   }
   return $sb.ToString()
 }
+# An answer that is being written changes faster than it can be walked through word by word, and a long one then breaks off somewhere. The page hands out its text in one go, too: whole every time, and ten times as fast.
+$liveDoc = $null; $liveOk = 0; $grouped = $false      # liveOk: 1 its text starts like the pieces do, so it can be trusted for this answer; -1 it does not
+function One-Go($m) {
+  try {
+    if (-not $script:liveDoc) {
+      $walk = [Windows.Automation.TreeWalker]::RawViewWalker; $x = $m
+      while ($x) { $p = $null; if ($x.TryGetCurrentPattern([Windows.Automation.TextPattern]::Pattern, [ref]$p) -and $x.Current.ControlType -eq $CT::Document) { $script:liveDoc = $p; break }; $x = $walk.GetParent($x) }
+    }
+    if (-not $script:liveDoc) { return '' }
+    $lines = $script:liveDoc.RangeFromChild($m).GetText(-1) -split '[\r\n]+' | ForEach-Object { ($_ -replace '[\uFFFC\u200B]', '').Trim() } | Where-Object { $_ -and $_ -notmatch $whenLabel }
+    return ($lines -join "`n")
+  } catch { $script:liveDoc = $null; return '' }
+}
 function Read-Chat($handle) {
   $c = New-Object System.Windows.Automation.CacheRequest
   $c.Add($AE::NameProperty); $c.Add($AE::ControlTypeProperty); $c.Add($AE::IsEnabledProperty); $c.Add($AE::BoundingRectangleProperty)
@@ -1144,7 +1179,10 @@ function Read-Chat($handle) {
       } elseif ($n -match '^Message \d+' -or $n -eq 'Currently streaming message') { [void]$msgs.Add($e) }
     }
     for ($i = $msgs.Count - 1; $i -ge 0 -and $i -ge $msgs.Count - 4 -and -not ($r.said -and $r.reply); $i--) {
-      $live = $msgs[$i].Cached.Name -match 'streaming'
+      $live = $msgs[$i].Cached.Name -match 'streaming'; $go = ''
+      if ($live) {
+        $go = One-Go $msgs[$i]; if ($go -and $script:liveOk -eq 1) { $r.streaming = $true; if (-not $r.reply -and -not $r.said) { $r.reply = $go }; continue }
+      } elseif ($i -eq $msgs.Count - 1) { $script:liveOk = 0; $script:liveDoc = $null }
       $t = @($msgs[$i].FindAll($TS::Descendants, $isText)); $first = ''
       foreach ($x in $t) { $first = ([string]$x.Cached.Name).Trim(); if ($first) { break } }
       if (-not $first) { if ($live) { $r.streaming = $true }; continue }
@@ -1154,10 +1192,11 @@ function Read-Chat($handle) {
         if (@($rest | Where-Object { ([string]$_.Cached.Name).Trim() -and ([string]$_.Cached.Name).Trim() -notmatch $whenLabel }).Count) { $t = $rest }
       }
       $text = (Join-Text $t $live) -replace '^(You said|Claude responded): ', ''
+      if ($live -and $go -and $script:liveOk -eq 0 -and $text.Length -ge 12) { $few = Squash $text; $few = $few.Substring(0, [Math]::Min(24, $few.Length)); $script:liveOk = $(if ((Squash $go).StartsWith($few)) { 1 } else { -1 }); if ($script:liveOk -lt 0) { Say 'note' 'the answer in one go starts another way, so it is read in pieces' } }
       if ($mine) { if (-not $r.said) { $r.said = $text -replace '\s+', ' '; $r.saidKey = ($msgs[$i].Cached.Name -replace ' of \d+.*$', '') + '|' + $r.said } } elseif (-not $r.reply -and -not $r.said) { $r.reply = $text }
     }
-    $r.how = $msgs.Count
-    if ($msgs.Count -eq 0) { # messages are not grouped the usual way: go by the hidden "You said" and "Claude responded" labels instead
+    $r.how = $msgs.Count; if ($msgs.Count) { $script:grouped = $true }
+    if ($msgs.Count -eq 0 -and -not $script:grouped) { # messages are not grouped the usual way: go by the hidden "You said" and "Claude responded" labels instead
       $t = @($AE::FromHandle($handle).FindAll($TS::Descendants, $isText) | ForEach-Object { ([string]$_.Cached.Name).Trim() } | Where-Object { $_ })
       $u = -1; for ($i = $t.Count - 1; $i -ge 0; $i--) { if ($t[$i] -like 'You said: *') { $u = $i; break } }
       if ($u -ge 0) {
@@ -1390,6 +1429,7 @@ function Follow-Voice {
   }
   if ($t.said) { Mind-Chat $t $now }
   # what Claude answers
+  if ($r.reply -and $r.saidKey -eq $t.key) { $r.reply = Whole-Reply $t $r }
   if ($r.reply -and $r.reply -ne $t.reply -and ($r.saidKey -eq $t.key)) {
     if (-not $t.busy -and ($r.streaming -or $loud) -and -not $live) { $t.busy = $true; $t.saidAt = $now; $t.first = 0; Say 'said' '' }     # Claude goes on by itself
     $t.reply = $r.reply; if ($t.busy -and -not $t.first) { $t.first = $now; $t.shown++ }
@@ -1537,6 +1577,12 @@ function Stop-Here($t) {
   $t.busy = $false; $t.at = Now; [Bar]::Hint('Stopped'); [Bar]::State('done'); [void](Remember $t.h); if ($t.reply) { Log-Talk }
 }
 function Take-Along($half) { $w = Claude-Main; if ($w -and -not (Box-Words $w.Handle)) { [void](Fill-Box $w.Handle $half); Focus-Box $w.Handle } }      # you open Claude with half a message in the pop-up: it goes along into Claude's own box
+# The page is sometimes read just while it is drawn anew, and then only a piece of the answer is there. An answer does not get shorter while it is written: keep the longer one, unless it stays short.
+function Whole-Reply($t, $r) {
+  $was = [string]$t.reply; $new = [string]$r.reply
+  if (-not $was -or -not $new -or $new.Length -ge $was.Length -or (-not $r.streaming -and $new.Length -gt $was.Length * .9)) { $t.short = 0; return $new }
+  if (-not $t.short) { $t.short = Now }; if ((Now) - $t.short -lt 2500) { return $was }; $t.short = 0; return $new
+}
 function Follow-Typed {
   $t = $script:talk; $click = [Bar]::TakeClick(); $now = Now
   if ($click -eq 'stop') { End-Talk 'closed'; return }
@@ -1549,6 +1595,7 @@ function Follow-Typed {
   if (Left-It $t) { if ((Now) - $t.left -gt 4000 -and -not [Bar]::Draft) { End-Talk 'you went to another chat in Claude' }; return }
   try { $r = Read-Chat $t.h } catch { if (++$t.miss -gt 10 -and -not [Bar]::Draft) { End-Talk 'Claude closed' }; return }
   $t.miss = 0; $now = Now; if ($r.streaming) { $t.streamed = $now }
+  if ($t.reply) { $r.reply = Whole-Reply $t $r }
   if ($r.ask -ne $t.ask) { $t.ask = $r.ask; if ($r.ask) { [Bar]::State('ask'); Say 'ask' '' } else { [Bar]::State($(if ($t.busy) { 'think' } else { 'done' })) }; $t.at = $now }
   if ($t.busy -and (Mind-Limit $t $now)) { return }
   Mind-Chat $t $now
@@ -1561,6 +1608,8 @@ function Follow-Typed {
     return
   }
   if ($t.ask) { return }
+  # Claude only took a break, to look something up for example, and goes on writing
+  if ($t.reply -and $r.reply.Length -gt $t.reply.Length + 8 -and $r.saidKey -ne $t.oldKey) { $t.reply = $r.reply; $t.busy = $true; $t.at = $now; [Bar]::Follow(); [Bar]::Claude($r.reply); [Bar]::State('answer'); return }
   # half a reply: it waits for you, but not for ever
   $k = [Bar]::SinceKey; if ([Bar]::Draft -and $k -lt $now - $t.at) { [void](Idle-Typing $t); return }; if ($k -lt $now - $t.at) { $t.at = $now - $k }
   # time to read it, then it goes away; the mouse on it keeps it there
