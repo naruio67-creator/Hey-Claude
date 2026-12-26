@@ -122,26 +122,27 @@ public static class Hc {
   // While the pop-up works, Claude's window is made fully see-through, and clicks pass through it.
   // Its old style is kept on the window itself, so it can always be put right, even by the next run.
   const string Mark = "HeyClaudeOldStyle";
+  public static uint Easy;      // 0x4000: in the middle of an answer Windows is only asked to move the window, without waiting for Claude. Else each can end up waiting for the other, for ever
   public static bool Veiled(IntPtr h) { return GetProp(h, Mark) != IntPtr.Zero; }
   public static int Was(IntPtr h) { return (int)((GetProp(h, Mark).ToInt64() >> 24) & 3); }   // how it was before: 1 minimized, 2 closed to the clock
   public static bool Veil(IntPtr h) {
-    if (Veiled(h)) { SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x13); return true; }
+    if (Veiled(h)) { SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x13 | Easy); return true; }
     int old = GetWindowLong(h, -20);
     if (!SetProp(h, Mark, new IntPtr((old & 0x20) | 0x40000000 | (IsIconic(h) ? 0x01000000 : IsWindowVisible(h) ? 0 : 0x02000000)))) return false;   // never hide what could not be put back
     SetWindowLong(h, -20, old | 0x80000 | 0x20);
-    if (SetLayeredWindowAttributes(h, 0, 0, 2)) { SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x13); return true; }   // over everything, where nobody sees it: Claude's page stands still while other windows cover it
+    if (SetLayeredWindowAttributes(h, 0, 0, 2)) { SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x13 | Easy); return true; }   // over everything, where nobody sees it: Claude's page stands still while other windows cover it
     Unveil(h, IntPtr.Zero); return false;
   }
   // Solid again, after going back to its place: under the window it was under before, or else under all of them. The layer itself stays, as taking it off can leave a black window.
   public static void Unveil(IntPtr h, IntPtr under) {
-    if (!Veiled(h)) return; SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x13);
-    SetWindowPos(h, under != IntPtr.Zero && under != h && Shown(under) && (GetWindowLong(under, -20) & 8) == 0 ? under : new IntPtr(1), 0, 0, 0, 0, 0x13); Solid(h);
+    if (!Veiled(h)) return; SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x13 | Easy);
+    SetWindowPos(h, under != IntPtr.Zero && under != h && Shown(under) && (GetWindowLong(under, -20) & 8) == 0 ? under : new IntPtr(1), 0, 0, 0, 0, 0x13 | Easy); Solid(h);
   }
   static void Solid(IntPtr h) {
     IntPtr p = GetProp(h, Mark); if (p == IntPtr.Zero) return;
     SetLayeredWindowAttributes(h, 0, 255, 2);
     if ((p.ToInt64() & 0x20) == 0) SetWindowLong(h, -20, GetWindowLong(h, -20) & ~0x20);
-    RemoveProp(h, Mark); SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, 0x37);
+    RemoveProp(h, Mark); SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, 0x37 | Easy);
   }
 
   // Waking a minimized window without showing it or taking the keyboard, and putting it back the way it was.
@@ -151,7 +152,7 @@ public static class Hc {
   [DllImport("user32.dll")] static extern void NotifyWinEvent(uint what, IntPtr h, int part, int child);
   static int toldAt;
   public static void Afloat(IntPtr h) {
-    if (!Veiled(h) || IsIconic(h)) return; bool sunk = (GetWindowLong(h, -20) & 8) == 0; if (sunk) SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x13);
+    if (!Veiled(h) || IsIconic(h)) return; bool sunk = (GetWindowLong(h, -20) & 8) == 0; if (sunk) SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x13 | Easy);
     int ago = unchecked(Environment.TickCount - toldAt); if (sunk || ago < 0 || ago > 900) { toldAt = Environment.TickCount; NotifyWinEvent(0x17, h, 0, 0); }
   }
   public static void Unseen(IntPtr h) {
@@ -244,7 +245,7 @@ public static class Hc {
   }
   // Back to its own place after it was see-through for a while: right under the nearest of the windows that were over it and still are there, or on top when none is.
   public static void Surface(IntPtr h, IntPtr[] over) {
-    IntPtr up = IntPtr.Zero; foreach (IntPtr o in over) if (Shown(o) && !IsIconic(o)) up = o; Unveil(h, up); if (up == IntPtr.Zero) SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, 0x13);
+    IntPtr up = IntPtr.Zero; foreach (IntPtr o in over) if (Shown(o) && !IsIconic(o)) up = o; Unveil(h, up); if (up == IntPtr.Zero) SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, 0x13 | Easy);
   }
   // A window a person works in, not a part of Windows such as the taskbar or the Start menu.
   public static bool Real(IntPtr h) {
@@ -937,6 +938,7 @@ function Stage-Off($show) {
   if ($script:owe) { # first find out which chat that was, because its page is left now
     if ($show) { [void](Remember $script:owe); $script:owe = $null } else { Settle-Owed; if ($script:owe) { if (-not [Hc]::Closed) { return }; $script:owe = $null } }
   }
+  [Hc]::Easy = 0
   $s = $script:stage; $script:stage = $null; if (-not $s -or -not [Hc]::Alive($s.h)) { return }
   if ($show) { [Hc]::Reveal($s.h); return }
   # who should have the front afterwards: whatever the person is in by now, or else what they were in before
@@ -971,10 +973,10 @@ function Mind-Front($since) {
     if ([Hc]::Iconic($s.h)) { $s.keep = $false; $s.iconic = $true; Say 'note' 'you minimized Claude, it goes on out of sight'; if ([Hc]::Veil($s.h)) { [Hc]::Unseen($s.h) }; return }
     if ($f -ne $s.h) { $s.held = $false } elseif (-not $s.held) { if ($n - $since -gt 1200 -and [Hc]::Idle() -lt 1200 -and ([Hc]::Over($s.h) -or [Hc]::ByHand())) { $s.held = $true; $s.front = $true; $s.home = ''; $s.draft = '' } else { Hold-Back } }
     # another window lies right over it now: Claude's page would stand still, and the answer with it. So it goes on see-through, until what covers it changes
-    if ($f -ne $s.h -and $n - [double]$s.looked -gt 500) { $s.looked = $n; if ([Hc]::InView($s.h) -gt 0) { $s.under = 0 } elseif (++$s.under -ge 2) { $s.under = 0; $s.over = [Hc]::AllAbove($s.h); $s.above = [Hc]::Above($s.h); if ($s.over.Count -and [Hc]::Veil($s.h)) { $s.keep = $false; $s.sunk = [Hc]::Cover($s.h); [Hc]::Afloat($s.h) } } }
+    if ($f -ne $s.h -and $n - [double]$s.looked -gt 500) { $s.looked = $n; if ([Hc]::InView($s.h) -gt 0) { $s.under = 0 } elseif (++$s.under -ge 2) { $s.under = 0; $s.over = [Hc]::AllAbove($s.h); $s.above = [Hc]::Above($s.h); [Hc]::Easy = 0x4000; if ($s.over.Count -and [Hc]::Veil($s.h)) { $s.keep = $false; $s.sunk = [Hc]::Cover($s.h) } } }
     return
   }
-  if ($s.sunk -and $f -ne $s.h -and $n - [double]$s.looked -gt 500) { $s.looked = $n; if ([Hc]::Cover($s.h) -ne $s.sunk) { [Hc]::Surface($s.h, $s.over); $s.keep = $true; $s.sunk = ''; return } }
+  if ($s.sunk -and $f -ne $s.h -and $n - [double]$s.looked -gt 500) { $s.looked = $n; if ([Hc]::Cover($s.h) -ne $s.sunk) { [Hc]::Easy = 0x4000; [Hc]::Surface($s.h, $s.over); $s.keep = $true; $s.sunk = ''; return } }
   if ([Hc]::Iconic($s.h)) { Say 'note' 'you clicked Claude on the taskbar'; Stage-Off $true; return }
   [Hc]::Afloat($s.h)
   if ($f -ne $s.h) { $s.held = $false; return }
