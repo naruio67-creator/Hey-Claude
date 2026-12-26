@@ -120,7 +120,7 @@ const go = fast => {
 
 const fresh = () => { colours(); measure(); if (nobody()) return; less.matches ? glow() : paint(); go(true); };   // painted at once, so it never blinks while the window changes its size
 const looked = () => { if (nobody()) forget(); else go(true); };
-new ResizeObserver(fresh).observe(button); addEventListener('resize', fresh); less.onchange = fresh; new MutationObserver(fresh).observe(root, { attributes: true, attributeFilter: ['data-theme'] }); document.addEventListener('visibilitychange', looked);
+new ResizeObserver(fresh).observe(button); addEventListener('resize', fresh); less.onchange = fresh; new MutationObserver(fresh).observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-wear'] }); document.addEventListener('visibilitychange', looked);
 window.waves = {
   level: v => hear(you, v), claude: v => hear(claude, v),
   state: s => { calm = 0; if (s === 'heard') { pulses.push(0); if (state === 'paused') state = 'listening'; } else state = s; go(true); },
