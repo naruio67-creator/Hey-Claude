@@ -1,4 +1,4 @@
-# Hey Claude helper. The app starts this in the background; it waits for one-line orders and answers in one line.
+#  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);Hey Claude helper. The app starts this in the background; it waits for one-line orders and answers in one line.
 # What it does: open Claude, start and stop Claude's voice mode, send what you type in the pop-up, show the conversation
 # there, keep Claude's window out of sight meanwhile and put it back after, and add or remove this app from the Windows
 # start-up folder. It never presses Allow, and it never sends anything you did not say or type.
