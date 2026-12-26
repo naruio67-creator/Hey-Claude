@@ -77,10 +77,16 @@ def window(c, light, accent=None):
     top, low, ink, one, two, three = c; one = rgb(accent) if accent else one; g = mix(top, low, .35 if light else .55); edge = [top, low, g]
     if light: card, card2, line, off, sel = mix(top, WHITE, .72), mix(low, one, .07), mix(low, ink, .05), mix(low, ink, .24), mix(low, one, .2)
     else: card, card2, line, off, sel = mix(g, ink, .085), mix(g, ink, .18), mix(g, ink, .16), mix(g, ink, .28), mix(mix(g, ink, .14), one, .3)
-    while not light and ratio(mix(ink, g, .16), sel) < 5: sel = mix(sel, BLACK, .04)      # a warm red with a bright accent would make a chosen field too light for its words
+    under = [mix(card, x, .12) for x in (top, low)] + ([] if light else [mix(card, g, .8)])      # what a chosen field lies on: a card that lets a little through, or the darker field in a card
+    for _ in range(40):      # it has to stand out, as long as its words can be read well
+        if min(ratio(sel, x) for x in under) >= (1.4 if light else 1.7): break
+        more = mix(sel, one if light else ink, .03)
+        if ratio(ink, more) < 5: break
+        sel = more
+    while not light and ratio(ink, sel) < 4.9: sel = mix(sel, BLACK, .04)      # a warm red with a bright accent would make it too light for its words
     on = edge + [card, card2]; acc = need(one, edge + [card], 4.6); deep = low if ratio(low, acc) >= 5 and not light else WHITE if ratio(WHITE, acc) > ratio(BLACK, acc) else mix(BLACK, one, .1)
-    v = dict(ground=g, card=card, card2=card2, line=line, off=off, sel=sel, ink=need(ink, on + [sel], 6), soft=need(mix(ink, g, .16), on + [sel], 5), dusk=need(mix(ink, g, .34), on, 4.6), acc=acc, deep=deep, tabs=WHITE if light else mix(low, top, .3), glass=mix(top, low, .4), edge=mix(top, one, .4), said=need(mix(ink, g, .08), on, 5), rose=acc, desk=mix(top, ink, .3))
-    for a, b, r in (('ink', 'ground', 6), ('dusk', 'card', 4.5), ('dusk', 'card2', 4.5), ('soft', 'sel', 4.5), ('acc', 'card', 4.5), ('deep', 'acc', 4.5), ('said', 'glass', 4.5)): assert ratio(v[a], v[b]) >= r, (a, b, ratio(v[a], v[b]))
+    v = dict(ground=g, card=card, card2=card2, line=line, off=off, sel=sel, ink=need(ink, on, 6), soft=need(mix(ink, g, .16), on, 5), dusk=need(mix(ink, g, .34), on, 4.6), acc=acc, deep=deep, tabs=WHITE if light else mix(low, top, .3), glass=mix(top, low, .4), edge=mix(top, one, .4), said=need(mix(ink, g, .08), on, 5), rose=acc, desk=mix(top, ink, .3))
+    for a, b, r in (('ink', 'ground', 6), ('dusk', 'card', 4.5), ('dusk', 'card2', 4.5), ('ink', 'sel', 4.8), ('acc', 'card', 4.5), ('deep', 'acc', 4.5), ('said', 'glass', 4.5)): assert ratio(v[a], v[b]) >= r, (a, b, ratio(v[a], v[b]))
     return v
 
 ORDER = 'ground card card2 line off sel ink soft dusk acc deep tabs glass edge said rose desk'.split()
