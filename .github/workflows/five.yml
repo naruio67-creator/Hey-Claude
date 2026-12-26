@@ -1,0 +1,25 @@
+name: Try the update from 5.0
+on:
+  push:
+    branches: [lab-3]
+permissions:
+  contents: read
+jobs:
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install the version from the release page
+        run: |
+          curl.exe -sSL --retry 3 -o setup.exe https://github.com/naruio67-creator/Hey-Claude/releases/download/v4.3.0/Hey.Claude.Setup.exe
+          $p = Start-Process .\setup.exe '/S' -PassThru -Wait; if ($p.ExitCode) { throw "setup ended with $($p.ExitCode)" }
+      - name: It becomes 5.0
+        run: node build/old.mjs 5.0.0; if ($LASTEXITCODE) { throw '5.0 did not come' }
+      - name: It becomes the new one
+        run: |
+          New-Item -ItemType Directory out -Force | Out-Null; & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /optimize /out:out\code.exe lab\code.cs; if ($LASTEXITCODE) { throw 'the stand-in for Claude Code was not built' }
+          node build/five.mjs (Get-Content want.txt -Raw).Trim() five.json; if ($LASTEXITCODE) { throw 'the update did not go well' }
