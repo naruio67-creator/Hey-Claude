@@ -32,7 +32,7 @@ public static class Wake {
   public static void Locked(IntPtr h) { LockSetForegroundWindow(1); ShowWindow(h, 4); Top(h); LockSetForegroundWindow(2); }
 }
 '@
-$w = Claude-Main; if (-not $w) { Say 'no' 'window'; return }; $h = $w.Handle; [Hc]::WakeAccessibility($h); [void](Buttons $h); $mine = [Hc]::Foreground(); Say 'start' ('front: ' + [Hc]::Text($mine) + ', Claude minimized: ' + [Hc]::Iconic($h))
+$w = Claude-Main; if (-not $w) { Say 'no' 'window'; return }; $h = $w.Handle; [Hc]::WakeAccessibility($h); [void](Buttons $h); $mine = [Hc]::Foreground(); Say 'start' ('front: window ' + $mine + ', Claude is window ' + $h + ', minimized: ' + [Hc]::Iconic($h))
 try {
 foreach ($way in 'as now', 'placement', 'later', 'locked', 'as now', 'placement', 'later', 'locked') {
   $up = @(); $down = @(); $n = 0
