@@ -122,6 +122,15 @@ public static class Hc {
   // While the pop-up works, Claude's window is made fully see-through, and clicks pass through it.
   // Its old style is kept on the window itself, so it can always be put right, even by the next run.
   const string Mark = "HeyClaudeOldStyle";
+  [DllImport("user32.dll", SetLastError = true, EntryPoint = "SetWindowPos")] static extern bool Pos(IntPtr h, IntPtr a, int x, int y, int w, int t, uint f); [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+  static string One(IntPtr h, string n, bool ok) { int e = Marshal.GetLastWin32Error(); System.Threading.Thread.Sleep(120); int ex = GetWindowLong(h, -20); return n + ": " + ok + " err " + e + " ex " + ex.ToString("X") + "; "; }
+  public static string TryTop(IntPtr h) { IntPtr T = new IntPtr(-1); string r = "start " + GetWindowLong(h, -20).ToString("X") + "; ";
+    r += One(h, "waiting", Pos(h, T, 0, 0, 0, 0, 0x13)); if ((GetWindowLong(h, -20) & 8) != 0) return r;
+    r += One(h, "noownerz", Pos(h, T, 0, 0, 0, 0, 0x213)); if ((GetWindowLong(h, -20) & 8) != 0) return r;
+    r += One(h, "nosendchanging", Pos(h, T, 0, 0, 0, 0, 0x413)); if ((GetWindowLong(h, -20) & 8) != 0) return r;
+    r += One(h, "nottop first", Pos(h, new IntPtr(-2), 0, 0, 0, 0, 0x13)); r += One(h, "then top", Pos(h, T, 0, 0, 0, 0, 0x13)); if ((GetWindowLong(h, -20) & 8) != 0) return r;
+    INPUT[] i = new INPUT[1]; SendInput(1, i, Marshal.SizeOf(typeof(INPUT))); r += One(h, "after input", Pos(h, T, 0, 0, 0, 0, 0x13)); if ((GetWindowLong(h, -20) & 8) != 0) return r;
+    r += One(h, "with move", Pos(h, T, 0, 0, 0, 0, 0x10 | 1 | 2 | 0x20)); return r; }
   public static uint Easy;      // 0x4000: in the middle of an answer Windows is only asked to move the window, without waiting for Claude. Else each can end up waiting for the other, for ever
   public static bool Veiled(IntPtr h) { return GetProp(h, Mark) != IntPtr.Zero; }
   public static int Was(IntPtr h) { return (int)((GetProp(h, Mark).ToInt64() >> 24) & 3); }   // how it was before: 1 minimized, 2 closed to the clock
@@ -974,7 +983,7 @@ function Mind-Front($since) {
     if ([Hc]::Iconic($s.h)) { $s.keep = $false; $s.iconic = $true; Say 'note' 'you minimized Claude, it goes on out of sight'; if ([Hc]::Veil($s.h)) { [Hc]::Unseen($s.h) }; return }
     if ($f -ne $s.h) { $s.held = $false } elseif (-not $s.held) { if ($n - $since -gt 1200 -and [Hc]::Idle() -lt 1200 -and ([Hc]::Over($s.h) -or [Hc]::ByHand())) { $s.held = $true; $s.front = $true; $s.home = ''; $s.draft = '' } else { Hold-Back } }
     # another window lies right over it now: Claude's page would stand still, and the answer with it. So it goes on see-through, until what covers it changes
-    if ($f -ne $s.h -and $n - [double]$s.looked -gt 500) { $s.looked = $n; if ([Hc]::InView($s.h) -gt 0) { $s.under = 0 } elseif (++$s.under -ge 2) { $s.under = 0; $s.over = [Hc]::AllAbove($s.h); $s.above = [Hc]::Above($s.h); T9 ('covered, over: ' + $s.over.Count); [Hc]::Easy = 0x4000; if ($s.over.Count -and [Hc]::Veil($s.h)) { T9 'veiled'; $s.keep = $false; $s.sunk = [Hc]::Cover($s.h); T9 ('cover ' + $s.sunk.Length); $script:steps = 60 } } }
+    if ($f -ne $s.h -and $n - [double]$s.looked -gt 500) { $s.looked = $n; if ([Hc]::InView($s.h) -gt 0) { $s.under = 0 } elseif (++$s.under -ge 2) { $s.under = 0; $s.over = [Hc]::AllAbove($s.h); $s.above = [Hc]::Above($s.h); T9 ('covered, over: ' + $s.over.Count); [Hc]::Easy = 0x4000; if ($s.over.Count -and [Hc]::Veil($s.h)) { T9 ('veiled ' + [Hc]::TryTop($s.h)); $s.keep = $false; $s.sunk = [Hc]::Cover($s.h); T9 ('cover ' + $s.sunk.Length); $script:steps = 60 } } }
     return
   }
   if ($s.sunk -and $f -ne $s.h -and $n - [double]$s.looked -gt 500) { $s.looked = $n; if ([Hc]::Cover($s.h) -ne $s.sunk) { [Hc]::Easy = 0x4000; [Hc]::Surface($s.h, $s.over); $s.keep = $true; $s.sunk = ''; return } }
