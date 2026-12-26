@@ -386,6 +386,12 @@ public static class Quiet {
   }
   // false: it is not to be found this way, so nothing was done
   public static bool Press(IntPtr top, double x, double y, string name) { Accessibility.IAccessible a = At(top, (int)x, (int)y, name, false); if (a == null) return false; string does = null; try { does = a.get_accDefaultAction(0); } catch { } if (string.IsNullOrEmpty(does)) return false; a.accDoDefaultAction(0); return true; }
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  // Enter for the box while another window has the keyboard: the box is chosen first, which only counts inside its own window, and then the key is put into that window's post
+  public static bool Enter(IntPtr top, double x, double y, string name) {
+    Accessibility.IAccessible a = At(top, (int)x, (int)y, name, true); if (a == null) return false; a.accSelect(1, 0); Thread.Sleep(20);
+    return PostMessage(top, 0x100, new IntPtr(13), new IntPtr(0x1C0001)) && PostMessage(top, 0x101, new IntPtr(13), new IntPtr(unchecked((int)0xC01C0001)));
+  }
   public static bool Write(IntPtr top, double x, double y, string name, string text) { Accessibility.IAccessible a = At(top, (int)x, (int)y, name, true); if (a == null) return false; a.set_accValue(0, text); return true; }
 }
 
@@ -884,6 +890,7 @@ function Fill-Box($handle, $text, $front) { # puts the words in without needing 
   $e = Find-Box $handle; if (-not $e) { return $false }; $p = $null; $script:hushed = $false
   try { if (-not $e.TryGetCurrentPattern($VP, [ref]$p) -or $p.Current.IsReadOnly) { return $false }; if (-not $front) { $r = $e.Current.BoundingRectangle; if (-not $r.IsEmpty -and $r.Width -gt 1 -and [Quiet]::Write($handle, $r.X + $r.Width / 2, $r.Y + $r.Height / 2, $e.Current.Name, $text)) { $script:hushed = $true; return $true } }; $p.SetValue($text); return $true } catch { return $false }
 }
+function Quiet-Enter($handle) { try { $e = Find-Box $handle; $r = $e.Current.BoundingRectangle; return (-not $r.IsEmpty -and [Quiet]::Enter($handle, $r.X + $r.Width / 2, $r.Y + $r.Height / 2, $e.Current.Name)) } catch { return $false } }
 function Focus-Box($handle) { $e = Find-Box $handle; if ($e) { try { $e.SetFocus() } catch { } } }
 function Squash($t) { ([string]$t) -replace '\s+', '' }
 
@@ -1071,12 +1078,14 @@ function Pass-On($h, $text) {
       $has = Squash (Box-Words $h); $n = $c.ElapsedMilliseconds
       if ($way) { # it only counts once it is in the chat
         $k = ''; try { $k = (Read-Chat $h).saidKey } catch { }; if ($k -and $k -ne $before) { if ($has -eq $want) { [void](Fill-Box $h '') }; return $way }
-        if ($has -ne $want) { if ($n - $sentAt -gt 2000) { break }; continue }; if ($n - $sentAt -lt 500) { continue }
+        if ($has -ne $want) { if ($n - $sentAt -gt 2000) { break }; continue }; if ($n - $sentAt -lt $(if ($way -eq 'a quiet Enter') { 350 } else { 500 })) { continue }
       }
       if ($has -ne $want) { if (-not $has -and $script:hushed -and $n -gt 500) { [void](Fill-Box $h $text $true) }; continue }
       $go = $null; try { $go = Pick @(Buttons $h) @('^send( message)?$') $null } catch { }
       if ($go -and $go.On -and $way -ne 'the button') { Press $go; $way = 'the button'; $sentAt = $n }
-      elseif ($n -gt 180 -and $enter -lt 2) { # in voice mode Stop sits where the send button would be: then Enter sends it, for which Claude needs the keyboard for a moment. The first press after coming to the front often goes nowhere, so look and press again while it is still there
+      elseif ($n -gt 180 -and $enter -eq 0) { # in voice mode Stop sits where the send button would be: then Enter sends it, first without giving Claude the keyboard
+        $enter++; if (Quiet-Enter $h) { $way = 'a quiet Enter'; $sentAt = $c.ElapsedMilliseconds }
+      } elseif ($n -gt 180 -and $enter -lt 3) { # that did nothing: then Claude gets the keyboard for a moment. The first press after coming to the front often goes nowhere, so look and press again while it is still there
         $enter++; if ([Hc]::Front($h)) { for ($k = 0; $k -lt 4; $k++) { Focus-Box $h; Start-Sleep -Milliseconds 70; if (-not [Hc]::PressKey($h, 0x0D)) { break }; $way = 'Enter'; $sentAt = $c.ElapsedMilliseconds; Start-Sleep -Milliseconds 90; if ((Squash (Box-Words $h)) -ne $want) { break } } }; Hold-Back
       }
     }
@@ -1086,13 +1095,13 @@ function Pass-On($h, $text) {
 }
 # Pressing Stop once is not proof. This looks whether voice mode is really over, and tries the other ways if it is not.
 function Hang-Up($h) {
-  $did = @(); $b = @(); if (-not [Hc]::Alive($h)) { return $true }
+  $did = @(); $b = @(); $once = $false; if (-not [Hc]::Alive($h)) { return $true }
   for ($try = 0; $try -lt 5; $try++) {
     try { $b = @(Buttons $h) } catch { $b = @() }
     if ($b.Count -and -not (Voice-On $b)) { Say 'note' ('hung up' + $(if ($did.Count) { ' by ' + ($did -join ', then ') } else { ': it was off already' })); return $true }
     if ($try -lt 2) {
       $x = Pick $b $stopNames 'response|generat|shar'
-      if ($x) { try { Press $x ($try -gt 0); $did += ('pressing "' + $x.Name + '"') } catch { $did += 'a press that failed' } } else { $did += 'no Stop button' }
+      if ($x) { try { Press $x $once; $once = $true; $did += ('pressing "' + $x.Name + '"') } catch { $did += 'a press that failed' } } else { $did += 'no Stop button' }
     } elseif ($try -eq 2) { # Esc in the message box ends it too
       $f = [Hc]::Foreground(); if ([Hc]::Front($h)) { Focus-Box $h; Start-Sleep -Milliseconds 120; [void][Hc]::PressKey($h, 0x1B); $did += 'Esc' }; if ($f -ne $h) { $s = $script:stage; [Hc]::KeepBack($h, $f, -not ($s -and $s.keep), $(if ($s) { $s.above } else { [IntPtr]::Zero })) }
     } elseif ($try -eq 3) { Note-Home; Open-Link 'https://claude.ai/new'; $did += 'leaving the chat' }   # better than leaving the microphone open
