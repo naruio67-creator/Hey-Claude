@@ -131,6 +131,7 @@ public static class Hc {
     r += One(h, "nottop first", Pos(h, new IntPtr(-2), 0, 0, 0, 0, 0x13)); r += One(h, "then top", Pos(h, T, 0, 0, 0, 0, 0x13)); if ((GetWindowLong(h, -20) & 8) != 0) return r;
     INPUT[] i = new INPUT[1]; SendInput(1, i, Marshal.SizeOf(typeof(INPUT))); r += One(h, "after input", Pos(h, T, 0, 0, 0, 0, 0x13)); if ((GetWindowLong(h, -20) & 8) != 0) return r;
     r += One(h, "with move", Pos(h, T, 0, 0, 0, 0, 0x10 | 1 | 2 | 0x20)); return r; }
+  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
   public static uint Easy;      // 0x4000: in the middle of an answer Windows is only asked to move the window, without waiting for Claude. Else each can end up waiting for the other, for ever
   public static bool Veiled(IntPtr h) { return GetProp(h, Mark) != IntPtr.Zero; }
   public static int Was(IntPtr h) { return (int)((GetProp(h, Mark).ToInt64() >> 24) & 3); }   // how it was before: 1 minimized, 2 closed to the clock
