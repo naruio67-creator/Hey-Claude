@@ -1,6 +1,3 @@
-all
-+meter
-u1
-look the
-p1
-p3
+k10
+k3 the stop
+k5
