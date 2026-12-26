@@ -17,6 +17,10 @@ jobs:
         run: |
           curl.exe -sSL --retry 3 -o setup.exe https://github.com/naruio67-creator/Hey-Claude/releases/download/v4.3.0/Hey.Claude.Setup.exe
           $p = Start-Process .\setup.exe '/S' -PassThru -Wait; if ($p.ExitCode) { throw "setup ended with $($p.ExitCode)" }
+      - name: Does GitHub answer this machine
+        run: |
+          $f = curl.exe -sS "https://raw.githubusercontent.com/naruio67-creator/Hey-Claude/main/updates/latest.json" | ConvertFrom-Json; "feed: $($f.version) $($f.commit)"
+          foreach ($n in $f.files.PSObject.Properties.Name) { "$n " + (curl.exe -sS -o NUL -w '%{http_code} %{time_total}s %{size_download}' "https://raw.githubusercontent.com/naruio67-creator/Hey-Claude/$($f.commit)/app/$n") }
       - name: It becomes 5.0
         run: node build/old.mjs 5.0.0; if ($LASTEXITCODE) { throw '5.0 did not come' }
       - name: It becomes the new one

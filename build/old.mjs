@@ -6,7 +6,7 @@ let page; for (let i = 0; i < 90 && !page; i++) { try { page = (await (await fet
 if (!page) { console.log('FAIL  the old version does not open'); process.exit(1); }
 const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise(r => { ws.onopen = r; }); let n = 0; const wants = new Map(); ws.onmessage = e => { const m = JSON.parse(e.data); wants.get(m.id)?.(m.result); };
 const js = async x => (await new Promise(r => { wants.set(++n, r); ws.send(JSON.stringify({ id: n, method: 'Runtime.evaluate', params: { expression: x, awaitPromise: true, returnByValue: true } })); })).result?.value;
-console.log('installed: ' + await js("document.getElementById('version').textContent")); let note = ''; const t = Date.now();
-for (let i = 0; i < 240; i++) { note = await js("document.getElementById('updNote').textContent"); if (note.includes(want) && /ready/.test(note)) break; await wait(500); }
+console.log('installed: ' + await js("document.getElementById('version').textContent")); let note = '', again = 0; const t = Date.now();
+for (let i = 0; i < 240; i++) { note = await js("document.getElementById('updNote').textContent"); if (note.includes(want) && /ready/.test(note)) break; if (/Could not check/.test(note) && again < 5) { again++; console.log('it said "' + note + '" after ' + ((Date.now() - t) / 1000).toFixed(1) + ' s, pressing Check now again'); await wait(4000); await js("document.getElementById('upd').click(), 1"); await wait(1000); } await wait(500); }
 const ok = note.includes(want) && /ready/.test(note); console.log((ok ? 'ok    ' : 'FAIL  ') + 'it says "' + note + '" after ' + ((Date.now() - t) / 1000).toFixed(1) + ' s');
 spawn(exe, ['--quit'], { stdio: 'ignore' }); for (let i = 0; i < 40 && ended === null; i++) await wait(500); console.log('closed: ' + ended); process.exit(ok ? 0 : 1);
