@@ -1,7 +1,7 @@
 // The meter: a small program of its own (meter/HeyClaudeMeter.exe) that shows how much of the Claude plan is left.
 // It runs only while it is switched on, takes its orders as single lines, and stops when this program does.
 const path = require('path'), fs = require('fs'), { spawn, execFile } = require('child_process');
-const EXE = path.join(__dirname, 'meter', 'HeyClaudeMeter.exe'), ORDER = /^(show (bar|small|strip|none)|open (themes|clear|alerts|projects|setup)|level [01](\.\d{1,3})?|used (on|off)|refresh|quiet (on|off)|say [^\r\n]{1,500})$/;
+const EXE = path.join(__dirname, 'meter', 'HeyClaudeMeter.exe'), ORDER = /^(show (bar|small|strip|none)|open (clear|alerts|projects|setup)|level [01](\.\d{1,3})?|used (on|off)|animate (on|off)|turn off|theme [A-Za-z0-9' -]{1,40}|refresh|quiet (on|off)|say [^\r\n]{1,500})$/;
 let child = null, want = false, falls = [], hear = () => {}, last = {};
 const start = () => {
   if (child || !want || !fs.existsSync(EXE)) return; let text = '', c;

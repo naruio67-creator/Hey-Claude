@@ -212,12 +212,17 @@ public static class Hc {
   public static void Guard(IntPtr claude, IntPtr home, bool lower, IntPtr above) {
     lock (post) { watched = claude; owner = home; sink = lower; over = above; if (claude != IntPtr.Zero && (guard == null || !guard.IsAlive)) { guard = new System.Threading.Thread(Stand); guard.IsBackground = true; guard.Priority = System.Threading.ThreadPriority.AboveNormal; guard.Start(); } }
   }
+  [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
+  [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint ms);
   static void Stand() {
+    timeBeginPeriod(1); try { Look(); } finally { timeEndPeriod(1); }      // without this a sleep of 1 ms takes up to 16, and each of them can cost a letter
+  }
+  static void Look() {
     for (;;) {
       IntPtr c, to, up; bool low; lock (post) { c = watched; to = owner; up = over; low = sink; if (c == IntPtr.Zero) { guard = null; return; } }
       IntPtr f = Foreground(); if (f == c || c == new IntPtr(-1) && f != to && f != IntPtr.Zero && Claudes(f)) { if (to != c && Shown(to)) { INPUT[] i = new INPUT[1]; SendInput(1, i, Marshal.SizeOf(typeof(INPUT))); SetForegroundWindow(to); if (!low && up != IntPtr.Zero && Shown(up)) SetWindowPos(c, up, 0, 0, 0, 0, 0x13); } }
       else if (f != IntPtr.Zero && f != to) lock (post) if (watched == c) owner = f;      // you went to another window: from now on that one
-      System.Threading.Thread.Sleep(2);
+      System.Threading.Thread.Sleep(1);
     }
   }
   // The nearest window that lies over this one, so that it can go back to its place among them.
@@ -258,7 +263,7 @@ public static class Hc {
   public static string FullScreen() {
     IntPtr f = GetForegroundWindow(); if (f == IntPtr.Zero) return "";
     string c = Cls(f);
-    if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd") return "";
+    if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || Text(f) == "Hey Claude") return "";   // this app itself, in full screen, is no game
     int s; if (SHQueryUserNotificationState(out s) == 0 && (s == 3 || s == 4)) return Text(f) + " ";
     RECT w; MONITORINFO m = new MONITORINFO(); m.Size = Marshal.SizeOf(typeof(MONITORINFO));
     if (!GetWindowRect(f, out w) || !GetMonitorInfo(MonitorFromWindow(f, 2), ref m)) return "";
@@ -285,7 +290,7 @@ public static class Hc {
 }
 '@
   [Hc]::HideConsole()
-  Add-Type -IgnoreWarnings -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
+  Add-Type -IgnoreWarnings -ReferencedAssemblies System.Windows.Forms, System.Drawing, Accessibility -TypeDefinition @'
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -358,6 +363,32 @@ public static class Sound {
   }
 }
 
+// Pressing a button and writing in a box without taking the keyboard. UI Automation gives a button the keyboard before it presses it, and with it the button's window comes to the front for a moment: a letter typed just then is lost,
+// and a window you have open flickers (its AutoSetFocus does not change that for a program like Claude). The accessibility from before UI Automation leaves the front alone. The same button is found there by its place on the screen, and checked by its name.
+public static class Quiet {
+  [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr h, uint what, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out object acc);
+  delegate bool Each(IntPtr h, IntPtr l); [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, Each p, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+  [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; } [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  static string Tidy(string s) { return System.Text.RegularExpressions.Regex.Replace(s ?? "", "\\s+", " ").Trim(); }
+  static int Role(Accessibility.IAccessible a) { try { object r = a.get_accRole(0); return r is int ? (int)r : 0; } catch { return 0; } }
+  static Accessibility.IAccessible At(IntPtr top, int x, int y, string name, bool box) {
+    List<IntPtr> pages = new List<IntPtr>(); name = Tidy(name); if (name.Length == 0) return null;
+    EnumChildWindows(top, delegate(IntPtr h, IntPtr l) { System.Text.StringBuilder b = new System.Text.StringBuilder(64); GetClassName(h, b, 64); RECT r; if (b.ToString() == "Chrome_RenderWidgetHostHWND" && GetWindowRect(h, out r) && x >= r.L && x < r.R && y >= r.T && y < r.B) pages.Add(h); return true; }, IntPtr.Zero);
+    foreach (IntPtr h in pages) {
+      object o; Guid g = new Guid("618736E0-3C3D-11CF-810C-00AA00389B71"); if (AccessibleObjectFromWindow(h, 0xFFFFFFFC, ref g, out o) != 0) continue; Accessibility.IAccessible a = o as Accessibility.IAccessible;
+      for (int i = 0; i < 20 && a != null; i++) { Accessibility.IAccessible b = null; try { b = a.accHitTest(x, y) as Accessibility.IAccessible; } catch { } if (b == null || b == a) break; a = b; }      // down to the innermost thing at this place
+      for (int i = 0; i < 8 && a != null; i++) { // and up again to the button or the box itself
+        int role = Role(a); string n = null; try { n = a.get_accName(0); } catch { } if ((box ? role == 42 : role != 41 && role != 0) && Tidy(n) == name) return a; try { a = a.accParent as Accessibility.IAccessible; } catch { a = null; }
+      }
+    }
+    return null;
+  }
+  // false: it is not to be found this way, so nothing was done
+  public static bool Press(IntPtr top, double x, double y, string name) { Accessibility.IAccessible a = At(top, (int)x, (int)y, name, false); if (a == null) return false; string does = null; try { does = a.get_accDefaultAction(0); } catch { } if (string.IsNullOrEmpty(does)) return false; a.accDoDefaultAction(0); return true; }
+  public static bool Write(IntPtr top, double x, double y, string name, string text) { Accessibility.IAccessible a = At(top, (int)x, (int)y, name, true); if (a == null) return false; a.set_accValue(0, text); return true; }
+}
+
 // The small pop-up: a dark bar that never takes the keyboard away from what you are doing, unless you type in it.
 public static class Bar {
   static readonly object gate = new object();
@@ -367,7 +398,76 @@ public static class Bar {
   public const int W = 640;
   static volatile bool light;   // the colours: each one for dark, and for light
   public static void Theme(bool l) { light = l; }
-  static Color Tone(int dark, int bright) { return Color.FromArgb(unchecked((int)0xFF000000) | (light ? bright : dark)); }
+  // A theme brings its own colours, each in the place of one of the app's: background, edge, sound bars, letters, two quiet ones, line, answer, icons, bright, the box with and without the keyboard and its edge, selected, cursor, two for hints, the sign on the round button, and that button at rest. The last one is what the background fades into.
+  static readonly int[] places = { 0x2C1C42, 0x6D5489, 0xCDA3F5, 0xFFFFFF, 0xD2C2E2, 0xC6B5D8, 0x573F72, 0xEBE0F0, 0xD8C9E6, 0xC79BFF, 0x3A2459, 0x2A1A3F, 0x5F4879, 0x76589A, 0xEBD9FF, 0xBBA8CF, 0x9C86B4, 0x24143A, 0x8D6FB5 };
+  static volatile int[] paint;
+  public static void Paint(string[] hex) { int[] p = null; if (hex != null && hex.Length == places.Length + 1) { p = new int[hex.Length]; for (int i = 0; i < p.Length; i++) if (!int.TryParse(hex[i], System.Globalization.NumberStyles.HexNumber, null, out p[i])) return; } paint = p; }
+  static Color Tone(int dark, int bright) { int[] p = paint; int c = light ? bright : dark, i = p == null ? -1 : Array.IndexOf(places, dark); return Color.FromArgb(unchecked((int)0xFF000000) | (i < 0 ? c : p[i])); }
+  static Color Low() { int[] p = paint; return p == null ? Tone(0x2C1C42, 0xFDFAFE) : Color.FromArgb(unchecked((int)0xFF000000) | p[places.Length]); }
+  // What moves behind the words in a theme: the same petals, stars and rain as in the window, fewer of them and faint. A picture depends only on the time.
+  class Layer { public string Kind = "", Shape = ""; public float N = 1, Z0 = 2, Z1 = 2, VX, VY, W, H = .2f, R, F, E, A = .5f, P = 5, G = 90, L0 = 8, L1 = 8, T = 1; public Color[] Tones; public GraphicsPath Form; }
+  static volatile Layer[] drift;
+  static float Num(string s) { return float.Parse(s, System.Globalization.CultureInfo.InvariantCulture); }
+  static GraphicsPath Form(string d) {
+    GraphicsPath p = new GraphicsPath(FillMode.Winding); float x = 0, y = 0;
+    foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(d, "([MLCZ])([^MLCZ]*)")) {
+      float[] n = Array.ConvertAll<string, float>(m.Groups[2].Value.Split(new char[] { '_' }, StringSplitOptions.RemoveEmptyEntries), Num); char c = m.Groups[1].Value[0];
+      if (c == 'M') { p.StartFigure(); x = n[0]; y = n[1]; } else if (c == 'L') { p.AddLine(x, y, n[0], n[1]); x = n[0]; y = n[1]; } else if (c == 'C') { p.AddBezier(x, y, n[0], n[1], n[2], n[3], n[4], n[5]); x = n[4]; y = n[5]; } else p.CloseFigure();
+    }
+    return p;
+  }
+  // "none", or the theme's colours, then "fall s=petal n=12 ...;twinkle ...", and after a # the outline of each shape in it
+  public static void Drift(string line) {
+    List<Layer> all = new List<Layer>();
+    try {
+      string[] half = line.Split('#'); int cut = half[0].IndexOf(' '); if (line != "none" && cut > 0) {
+        string[] ink = half[0].Substring(0, cut).Split(','); Dictionary<string, string> forms = new Dictionary<string, string>();
+        if (half.Length > 1) foreach (string f in half[1].Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)) forms[f.Substring(0, f.IndexOf(':'))] = f.Substring(f.IndexOf(':') + 1);
+        foreach (string l in half[0].Substring(cut).Split(';')) {
+          string[] q = l.Trim().Split(' '); Layer o = new Layer(); o.Kind = q[0]; string tones = "1", d;
+          for (int i = 1; i < q.Length; i++) {
+            int e = q[i].IndexOf('='); string v = q[i].Substring(e + 1); string[] two = v.Split('-'), pair = v.Split(',');
+            switch (q[i].Substring(0, e)) {
+              case "s": o.Shape = v; break; case "c": tones = v; break; case "n": o.N = Num(v); break; case "z": o.Z0 = Num(two[0]); o.Z1 = Num(two[two.Length - 1]); break; case "l": o.L0 = Num(two[0]); o.L1 = Num(two[two.Length - 1]); break;
+              case "v": o.VX = Num(pair[0]); o.VY = pair.Length > 1 ? Num(pair[1]) : 0; break; case "w": o.W = Num(v); break; case "h": o.H = Num(v); break; case "r": o.R = Num(v); break; case "f": o.F = Num(v); break; case "e": o.E = Num(v); break;
+              case "a": o.A = Num(v); break; case "p": o.P = Num(v); break; case "g": o.G = Num(v); break; case "t": o.T = Num(v); break;
+            }
+          }
+          o.Tones = new Color[tones.Length]; for (int i = 0; i < tones.Length; i++) o.Tones[i] = Color.FromArgb(unchecked((int)0xFF000000) | int.Parse(ink[Math.Min(ink.Length - 1, tones[i] - '0')], System.Globalization.NumberStyles.HexNumber));
+          if (forms.TryGetValue(o.Shape, out d)) o.Form = Form(d); all.Add(o);
+        }
+      }
+    } catch { all.Clear(); }
+    drift = all.Count == 0 ? null : all.ToArray();
+  }
+  static double Chance(double a, double b) { double x = Math.Sin(a * 127.1 + b * 311.7 + 17.31) * 43758.5453; return x - Math.Floor(x); }
+  static double Within(double a, double b) { return a - Math.Floor(a / b) * b; }
+  static void Stamp(Graphics g, Layer o, Color c, double x, double y, double r, double turn, double wide, double strong) {
+    int a = (int)(150 * Math.Max(0, Math.Min(1, strong))); if (a < 4 || r < .1) return;
+    if (o.Form == null) { // a soft dot
+      float q = (float)(r * 2.1), i = (float)(r * .85); using (SolidBrush s = new SolidBrush(Color.FromArgb(a / 4, c))) g.FillEllipse(s, (float)x - q, (float)y - q, 2 * q, 2 * q); using (SolidBrush s = new SolidBrush(Color.FromArgb(a, c))) g.FillEllipse(s, (float)x - i, (float)y - i, 2 * i, 2 * i); return;
+    }
+    using (Matrix had = g.Transform) { g.TranslateTransform((float)x, (float)y); if (turn != 0) g.RotateTransform((float)(turn * 180 / Math.PI)); g.ScaleTransform((float)(r / 10 * (Math.Abs(wide) < .12 ? .12 : wide)), (float)(r / 10)); using (SolidBrush s = new SolidBrush(Color.FromArgb(a, c))) g.FillPath(s, o.Form); g.Transform = had; }
+  }
+  static void Moving(Graphics g, Layer[] all, float w, float h, float u, double t) { // u: how many pixels one step of the drawing has
+    double W = w / u, H = h / u, turn = 2 * Math.PI; g.ScaleTransform(u, u);
+    for (int j = 0; j < all.Length; j++) {
+      Layer o = all[j]; int n = Math.Min(16, (int)Math.Ceiling(o.N * .75)); double m = o.Z1 * 2 + o.W; bool turns = "leaf petal gem shard confetti bleaf maple".IndexOf(o.Shape) >= 0 && o.Shape.Length > 2;
+      for (int i = 0; i < n; i++) {
+        double a = Chance(i, j), b = Chance(i, j + 9), c = Chance(i, j + 18), d = Chance(i, j + 27), s = .7 + .6 * c; Color tone = o.Tones[i % o.Tones.Length];
+        if (o.Kind == "streak") {
+          double dx = Math.Cos(o.G * Math.PI / 180), dy = Math.Sin(o.G * Math.PI / 180), len = o.L0 + (o.L1 - o.L0) * c, x, y;
+          if (Math.Abs(dx) > .7) { double R = W + 2 * len; x = Within(a * R + o.VX * s * t, R) - len; y = b * H + (x - W / 2) * dy / dx; } else { double R = H + 2 * len; y = Within(a * R + o.VX * s * t, R) - len; x = b * (W + H * .3) - H * .15 + (y - H / 2) * dx / dy; }
+          using (Pen p = new Pen(Color.FromArgb((int)(130 * o.A * (.6 + .4 * b)), tone), o.T)) { p.StartCap = p.EndCap = LineCap.Round; g.DrawLine(p, (float)x, (float)y, (float)(x - dx * len), (float)(y - dy * len)); }
+        } else if (o.Kind == "twinkle") {
+          double lit = Math.Pow(Math.Sin(Math.PI * Within(t / (o.P * s) + a * 7, 1)), 2); Stamp(g, o, tone, a * W + o.W * Math.Sin(t * .5 + b * 9), b * H + o.W * .6 * Math.Cos(t * .4 + a * 9), (o.Z0 + (o.Z1 - o.Z0) * c) * (o.Form == null ? 1 : .55 + .45 * lit), 0, 1, o.A * (o.Form == null ? .25 + .75 * lit : lit));
+        } else { // it falls, or rises
+          double X = W + 2 * m, Y = H + 2 * m, along = Within(b * Y + o.VY * s * t, Y), x = Within(a * X + o.VX * s * t, X) - m + o.W * .5 * Math.Cos(t * o.H * turn * .7 + d * 9), y = along - m + o.W * Math.Sin(t * o.H * turn + d * turn);
+          Stamp(g, o, tone, x, y, o.Z0 + (o.Z1 - o.Z0) * d, o.R != 0 ? t * o.R * (c > .5 ? 1 : -1) * s + a * turn : turns ? a * turn : 0, o.F > 0 ? Math.Cos(t * (1.1 + 1.3 * c) + a * turn) : 1, o.A * (.6 + .4 * b) * (o.E > 0 ? Math.Pow(Math.Sin(Math.PI * along / Y), .7) : 1));
+        }
+      }
+    }
+  }
   public static void Look(float solid, float size) { lock (gate) { see = Math.Max(.15f, Math.Min(1, solid)); big = Math.Max(.6f, Math.Min(2, size)); } }
   public static void Spot(bool set, int x, int y, bool top) { lock (gate) { placedByHand = set; spotX = x; spotY = y; fromTop = top; } }
   public static string TakeMove() { lock (gate) { string m = moved; moved = ""; return m; } }
@@ -528,7 +628,8 @@ public static class Bar {
       Bitmap bmp = new Bitmap((int)Math.Ceiling(w), (int)Math.Ceiling(h), PixelFormat.Format32bppPArgb);
       using (Graphics g = Graphics.FromImage(bmp)) {
         g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAlias; g.Clear(Color.Transparent);
-        using (GraphicsPath p = Round(new RectangleF(.5f * k, .5f * k, w - 1 * k, h - 1 * k), 28 * k)) using (SolidBrush back = new SolidBrush(Color.FromArgb((int)(255 * see), Tone(0x2C1C42, 0xFDFAFE)))) using (Pen edge = new Pen(Tone(0x6D5489, 0xCDBBD5), k)) { g.FillPath(back, p); g.DrawPath(edge, p); }
+        using (GraphicsPath p = Round(new RectangleF(.5f * k, .5f * k, w - 1 * k, h - 1 * k), 28 * k)) using (LinearGradientBrush back = new LinearGradientBrush(new RectangleF(0, -1, w, h + 2), Color.FromArgb((int)(255 * see), Tone(0x2C1C42, 0xFDFAFE)), Color.FromArgb((int)(255 * see), Low()), 90f)) using (Pen edge = new Pen(Tone(0x6D5489, 0xCDBBD5), k)) {
+          g.FillPath(back, p); Layer[] moves = drift; if (moves != null) { GraphicsState had = g.Save(); try { g.SetClip(p); Moving(g, moves, w, h, 1.2f * k, v.Time + 40); } catch { drift = null; } g.Restore(had); } g.DrawPath(edge, p); }
         // three sound bars: they follow your voice while it listens and Claude's voice while it answers, and ripple while Claude thinks
         if (v.Box && v.Top && !alone) g.TranslateTransform(0, field - 8 * k);
         Color rose = Tone(0xCDA3F5, 0x7A3FA8); bool still = Typing(state) || state == "note" || state == "over" || state == "place";
@@ -619,7 +720,14 @@ public static class Bar {
       lock (gate) { clicked = state == "place" ? "" : open.Contains(e.Location) || state == "ask" ? "open" : ""; opened = clicked == "open"; }      // you go to Claude itself: then it goes at once, also with the mouse on it
     }
     protected override void OnMouseWheel(MouseEventArgs e) { if (more > 0) lock (gate) { int s = (fromStart ? scroll : more - scroll) + (e.Delta > 0 ? -2 : 2); fromStart = s < more; scroll = fromStart ? Math.Max(0, s) : 0; } }      // scrolled up, it stays at that line while the answer grows; at the end it follows again
-    Size last;
+    Size last; int asideX, asideY;      // how far it steps aside, so that it does not lie on the meter
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string kind, string title);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out EDGES r); struct EDGES { public int L, T, R, B; }
+    void Aside(float k) {
+      asideX = asideY = 0; IntPtr m = FindWindow(null, "Meter"); EDGES r; if (m == IntPtr.Zero || !IsWindowVisible(m) || !GetWindowRect(m, out r) || r.R - r.L < 60) return;
+      int w = (int)Math.Ceiling(W * k), gap = (int)(10 * k), x = area.X + (area.Width - w) / 2, low = area.Bottom - (int)(28 * k); if (r.T >= low || r.B <= low - (int)(200 * k) || r.L >= x + w + gap || r.R <= x - gap) return;
+      int to = r.L + r.R >= 2 * x + w ? r.L - gap - w : r.R + gap; if (to >= area.X + gap && to + w <= area.Right - gap) asideX = to - x; else asideY = low - r.T + gap;      // beside it, or if there is no room for that, above it
+    }
     void Step() {
       View v = new View(); bool w; float l; bool hand, top; int sx, sy; float grow; lock (gate) { v.You = you; v.Claude = claude; v.State = state; v.Guess = guess; v.Hint = hint; v.Left = left; v.Scroll = scroll; v.FromStart = fromStart; v.Box = box; v.Text = text; v.Pos = pos; v.Mark = mark; v.Held = haltAt != 0 && Environment.TickCount - haltAt < 4000; w = want; l = state == "answer" ? Math.Min(1, Sound.Now * 2.2f) : level; hand = placedByHand; top = fromTop; sx = spotX; sy = spotY; grow = big; }
       // it stays while the mouse is on it, so an answer never disappears under your eyes; the X always closes it at once
@@ -628,17 +736,17 @@ public static class Bar {
       if (!over || !v.Box || v.Claude.Length == 0) overAt = 0; else if (overAt == 0) overAt = Environment.TickCount; Under = overAt != 0 && Environment.TickCount - overAt < 120000;
       if (!w && !stay && alpha <= 0) { if (Visible) Visible = false; here = Under = false; tick.Interval = 60; return; }
       tick.Interval = 33; if (dragging) return;
-      if (alpha <= 0 || hand) { area = Screen.FromPoint(hand ? new Point(sx, top ? sy + 1 : sy - 1) : Cursor.Position).WorkingArea; } if (alpha <= 0) { began = Environment.TickCount; shownAt = began; }
+      bool first = alpha <= 0; if (alpha <= 0 || hand) { area = Screen.FromPoint(hand ? new Point(sx, top ? sy + 1 : sy - 1) : Cursor.Position).WorkingArea; } if (alpha <= 0) { began = Environment.TickCount; shownAt = began; }
       if (!w && GetForegroundWindow() == Handle && home != Handle && IsWindowVisible(home) && !IsIconic(home)) SetForegroundWindow(home);
       bool front = GetForegroundWindow() == Handle || Environment.TickCount - shownAt < 450 && w; if (front && !here) blinkAt = Environment.TickCount; here = front; v.Here = here && w; v.Blink = (Environment.TickCount - blinkAt) % 1060 < 560; v.Top = hand && top;      // it gets the keyboard a moment after it shows
       alpha = w || stay ? Math.Min(1, alpha + .34f) : Math.Max(0, alpha - .5f); shownLevel += (l - shownLevel) * .45f;
-      float k = 1; try { k = Math.Max(1, GetDpiForWindow(Handle) / 96f); } catch { } k *= grow;
+      float k = 1; try { k = Math.Max(1, GetDpiForWindow(Handle) / 96f); } catch { } k *= grow; if (first && !hand) Aside(k);
       v.Scale = k; v.Level = shownLevel; v.Time = (Environment.TickCount - began) / 1000.0; v.Room = Math.Max(4, Math.Min(14, (int)((area.Height * .55f - 90 * k) / (25 * k))));
       int ex = GetWindowLong(Handle, -20), wish = v.Box ? ex & ~0x08000000 : ex | 0x08000000; if (ex != wish) SetWindowLong(Handle, -20, wish);      // only the box may take the keyboard
       if (!Visible) { Visible = true; if (!IsWindowVisible(Handle)) ShowWindow(Handle, 4); }   // a program started without a window gets its first window hidden too
       using (Bitmap b = Draw(v)) {
         close = v.Close; open = v.Open; more = v.More; seen = v;
-        int x = hand ? sx - b.Width / 2 : area.X + (area.Width - b.Width) / 2, yy = !hand ? area.Bottom - b.Height - (int)(28 * k) : top ? sy : sy - b.Height;
+        int x = hand ? sx - b.Width / 2 : area.X + (area.Width - b.Width) / 2 + asideX, yy = !hand ? area.Bottom - b.Height - (int)(28 * k) - asideY : top ? sy : sy - b.Height;
         at = new Point(Math.Max(area.X, Math.Min(area.Right - b.Width, x)), Math.Max(area.Y, Math.Min(area.Bottom - b.Height, yy))); last = b.Size; Point zero = new Point(0, 0); Size size = b.Size;
         IntPtr screen = GetDC(IntPtr.Zero), mem = CreateCompatibleDC(screen), hb = b.GetHbitmap(Color.FromArgb(0)), old = SelectObject(mem, hb);
         BLEND bl = new BLEND(); bl.Alpha = (byte)(255 * alpha); bl.Format = 1;
@@ -694,14 +802,20 @@ function Buttons($handle, $what = $isButton) {
   $c = New-Object System.Windows.Automation.CacheRequest
   $c.Add($AE::NameProperty); $c.Add($AE::IsEnabledProperty)
   $on = $c.Activate()
-  try { foreach ($b in $AE::FromHandle($handle).FindAll($TS::Descendants, $what)) { New-Object psobject -Property @{ El = $b; Name = (([string]$b.Cached.Name) -replace '\s+', ' ').Trim(); On = $b.Cached.IsEnabled } } } finally { $on.Dispose() }
+  try { foreach ($b in $AE::FromHandle($handle).FindAll($TS::Descendants, $what)) { New-Object psobject -Property @{ El = $b; Win = $handle; Name = (([string]$b.Cached.Name) -replace '\s+', ' ').Trim(); On = $b.Cached.IsEnabled } } } finally { $on.Dispose() }
 }
 function Pick($buttons, $patterns, $avoid) {
   foreach ($p in $patterns) { foreach ($b in $buttons) { if ($b.Name.Length -le 40 -and $b.Name -match $p -and -not ($avoid -and $b.Name -match $avoid)) { return $b } } }
   return $null
 }
-function Press($b) {
-  $p = $null
+# Presses without bringing Claude's window to the front (see Quiet). $front: the usual way, which does: for a second try after a press that did nothing, and for voice mode if it turned out that Claude's microphone only opens in front.
+$hushed = $false; $needFront = $false; $quietOk = $false; $lent = 0      # hushed: the last press or the last writing was a quiet one. needFront: found out that Claude's microphone wants its window in front. quietOk: found out that it does not. lent: how often it opened right after the window got the front
+function Lend-Front($h) { [Hc]::HoldFront($false); [void][Hc]::Front($h); [Hc]::HoldFront($true) }      # for a moment: the next Hold-Back gives it back. Much faster than a press through UI Automation, which can wait two seconds for the front and makes the taskbar flash
+function Press($b, $front) {
+  $p = $null; $script:hushed = $false
+  if (-not $front -and $b.Win) {
+    $r = $b.El.Current.BoundingRectangle; if (-not $r.IsEmpty -and $r.Width -gt 1 -and [Quiet]::Press($b.Win, $r.X + $r.Width / 2, $r.Y + $r.Height / 2, $b.El.Current.Name)) { $script:hushed = $true; return }
+  }
   if ($b.El.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$p)) { $p.Invoke(); return }
   if ($b.El.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$p)) { $p.Toggle(); return }
   throw ('The button "' + $b.Name + '" could not be pressed')
@@ -722,11 +836,11 @@ function Page-Title($handle) { # the chat's own name, which its line in the side
   return ''
 }
 # A chat in Claude's own sidebar: pressing it changes the page without pulling Claude to the front, as a link from outside does.
-function Press-Chat($handle, $url) {
+function Press-Chat($handle, $url, $front) {
   try {
-    if (Is-New $url) { $n = Pick @(Buttons $handle $isPressable) @('^new chat', '^new$') $null; if ($n) { Press $n; return $true }; return $false }
+    if (Is-New $url) { $n = Pick @(Buttons $handle $isPressable) @('^new chat', '^new$') $null; if ($n) { Press $n $front; return $true }; return $false }
     $id = ($url -split '/')[-1]; if ($id.Length -lt 12) { return $false }
-    foreach ($e in $AE::FromHandle($handle).FindAll($TS::Descendants, $isLink)) { $p = $null; if ($e.TryGetCurrentPattern($VP, [ref]$p) -and ([string]$p.Current.Value) -like "*$id*") { Press (New-Object psobject -Property @{ El = $e; Name = 'a chat' }); return $true } }
+    foreach ($e in $AE::FromHandle($handle).FindAll($TS::Descendants, $isLink)) { $p = $null; if ($e.TryGetCurrentPattern($VP, [ref]$p) -and ([string]$p.Current.Value) -like "*$id*") { Press (New-Object psobject -Property @{ El = $e; Win = $handle; Name = 'a chat' }) $front; return $true } }
   } catch { }
   return $false
 }
@@ -766,9 +880,9 @@ function Words-In($box) {
 }
 function Box-Raw($handle) { $p = $null; try { $e = Find-Box $handle; if ($e -and $e.TryGetCurrentPattern($VP, [ref]$p)) { return (([string]$p.Current.Value) -replace '\s+', ' ').Trim() } } catch { }; return '' }      # with the grey words: "Connecting...", "Listening... or type a message"
 function Box-Words($handle) { try { return Words-In (Find-Box $handle) } catch { return '' } }
-function Fill-Box($handle, $text) { # puts the words in without needing the keyboard
-  $e = Find-Box $handle; if (-not $e) { return $false }; $p = $null
-  try { if (-not $e.TryGetCurrentPattern($VP, [ref]$p) -or $p.Current.IsReadOnly) { return $false }; $p.SetValue($text); return $true } catch { return $false }
+function Fill-Box($handle, $text, $front) { # puts the words in without needing the keyboard. $front: the usual way, for when the quiet one did nothing
+  $e = Find-Box $handle; if (-not $e) { return $false }; $p = $null; $script:hushed = $false
+  try { if (-not $e.TryGetCurrentPattern($VP, [ref]$p) -or $p.Current.IsReadOnly) { return $false }; if (-not $front) { $r = $e.Current.BoundingRectangle; if (-not $r.IsEmpty -and $r.Width -gt 1 -and [Quiet]::Write($handle, $r.X + $r.Width / 2, $r.Y + $r.Height / 2, $e.Current.Name, $text)) { $script:hushed = $true; return $true } }; $p.SetValue($text); return $true } catch { return $false }
 }
 function Focus-Box($handle) { $e = Find-Box $handle; if ($e) { try { $e.SetFocus() } catch { } } }
 function Squash($t) { ([string]$t) -replace '\s+', '' }
@@ -863,6 +977,7 @@ function Go-New($h, $b) {
   Note-Home; if (-not $b) { try { $b = @(Buttons $h $isPressable) } catch { $b = @() } }
   $n = Pick $b @('^new chat', '^new$') $null
   if ($n) { try { Press $n } catch { $n = $null } }
+  if ($n -and $script:hushed) { if (Wait-Page $h $isNew 1100) { return $true }; if (Quit) { return $false }; Say 'note' 'new chat: a quiet press did nothing'; try { Press $n $true } catch { $n = $null } }
   if ($n -and (Wait-Page $h $isNew 2500)) { return $true }
   if (Quit) { return $false }
   Open-Link 'https://claude.ai/new'; return (Wait-Page $h $isNew 6000)
@@ -873,10 +988,10 @@ function Go-Chat($h) { # back to your last Hey Claude chat, whichever way gets t
   $goal = $script:lastChat; $there = { param($u) $u -eq $goal }
   if ((Page-Url $h) -eq $goal) { Say 'note' ('same chat: already in ' + (Mask $goal)); Wait-Loaded $h; return $true }
   Note-Home; $tried = @(); $old = ''; try { $old = (Read-Chat $h).saidKey } catch { }
-  foreach ($way in 'sidebar', 'name', 'link') {
-    if (Quit) { return $false }; $did = $false
-    if ($way -eq 'sidebar') { $did = Press-Chat $h $goal } elseif ($way -eq 'name') { $did = Press-Title $h $titles[$goal] } else { Open-Link $goal; $did = $true }
-    if ($did) { $tried += $way; if (Wait-Page $h $there $(if ($way -eq 'link') { 6000 } else { 1800 })) { Say 'note' ('same chat: ' + (Mask $goal) + ' by ' + $way); Wait-Loaded $h $old; return $true } }
+  foreach ($way in 'sidebar', 'sidebar again', 'name', 'link') {
+    if (Quit) { return $false }; $did = $false; if ($way -eq 'sidebar again' -and -not ($tried.Count -and $script:hushed)) { continue }
+    if ($way -like 'sidebar*') { $did = Press-Chat $h $goal ($way -ne 'sidebar') } elseif ($way -eq 'name') { $did = Press-Title $h $titles[$goal] } else { Open-Link $goal; $did = $true }
+    if ($did) { $tried += $way; if (Wait-Page $h $there $(if ($way -eq 'link') { 6000 } elseif ($script:hushed) { 1200 } else { 1800 })) { Say 'note' ('same chat: ' + (Mask $goal) + ' by ' + $way); Wait-Loaded $h $old; return $true } }
   }
   if (-not (Quit)) { $script:lost = $true; Say 'note' ('same chat: could not get to ' + (Mask $goal) + ' by ' + ($tried -join ', ') + '; page: ' + (Mask (Page-Url $h))) }
   return $false
@@ -905,7 +1020,7 @@ function Find-Claude($want) {
 # Its microphone button shows right after the press, but Claude only hears you once its Stop button and "Listening" are there. Words said in between are lost, so only then is it ready.
 $unsure = 0
 function Start-Voice($h, $ms) { # presses the voice button and waits until Claude listens. Says how it went.
-  $c = [Diagnostics.Stopwatch]::StartNew(); $presses = 0; $at = 0; $b = @(); $mic = 0; $stop = 0; $listen = 0; $mute = $false; $muteAt = 0; $again = 0; $known = @{}; $menu = $false; $hidden = 0; $late = $(if ($script:unsure) { 1500 } else { 3500 }); [Sound]::Follow(@(Claude-Ids)); [Sound]::Mark()
+  $c = [Diagnostics.Stopwatch]::StartNew(); $presses = 0; $at = 0; $b = @(); $mic = 0; $stop = 0; $listen = 0; $mute = $false; $muteAt = 0; $again = 0; $known = @{}; $menu = $false; $hidden = 0; $quiet = $false; $nudged = 0; $ons = 0; $late = $(if ($script:unsure) { 1500 } else { 3500 }); [Sound]::Follow(@(Claude-Ids)); [Sound]::Mark()
   while ($c.ElapsedMilliseconds -lt $ms) {
     Hold-Back; if (Quit) { # pressed, but not showing yet? It is about to come on: wait for that, so that it can be hung up. Otherwise Claude's microphone stays on out of sight
       if ($presses -and -not $mic) { for ($i = 0; $i -lt 28; $i++) { Hold-Back; try { if (Voice-On @(Buttons $h)) { break } } catch { }; Start-Sleep -Milliseconds 100 } }
@@ -915,12 +1030,14 @@ function Start-Voice($h, $ms) { # presses the voice button and waits until Claud
     if (Voice-On $b) {
       $n = $c.ElapsedMilliseconds; if (-not $mic) { $mic = $n }
       if (-not $mute) { # off from before? on it goes. You are talking already? Then off, until you are done: half a sentence is worse than none, and the app passes on the whole one
-        $m = Pick $b $mutedNames $null; if ($m) { Press $m; Start-Sleep -Milliseconds 300; continue }
+        $m = Pick $b $mutedNames $null; if ($m) { if ($script:needFront) { Lend-Front $h }; Press $m ($ons -gt 0); $ons++; Start-Sleep -Milliseconds 300; continue }
         if (Said-Enough ([Hc]::Words)) { $m = Pick $b $liveNames $null; if ($m -and $m.On) { try { Press $m; $mute = $true; $muteAt = $c.ElapsedMilliseconds; $again = 0 } catch { } } }
-      } elseif ($again -lt 2 -and $c.ElapsedMilliseconds - $muteAt -gt 350) { $m = Pick $b $liveNames $null; if ($m -and $m.On) { $again++; $muteAt = $c.ElapsedMilliseconds; try { Press $m } catch { } } }   # that press did not count
+      } elseif ($again -lt 2 -and $c.ElapsedMilliseconds - $muteAt -gt 350) { $m = Pick $b $liveNames $null; if ($m -and $m.On) { $again++; $muteAt = $c.ElapsedMilliseconds; try { Press $m $true } catch { } } }   # that press did not count
       $raw = Box-Raw $h; $busy = $raw -match '^(connecting|starting|loading|getting ready|one moment)' -or [bool](Pick $b @('^(connecting|starting|loading)') $null)
       if (-not $stop -and (Pick $b $stopNames 'response|generat|shar')) { $stop = $n }; if (-not $listen -and $raw -match '^listening') { $listen = $n }
       $sure = -not $busy -and ($stop -or $listen)
+      if ($quiet -and -not $sure -and -not $nudged -and $n - $mic -gt $(if ($script:quietOk) { 5000 } else { 2000 })) { $nudged = $n; Say 'note' 'voice mode was started quietly and takes long, so its window gets the front for a moment'; Lend-Front $h; Start-Sleep -Milliseconds 60; continue }
+      if ($sure -and $quiet) { if (-not $nudged) { $script:quietOk = $true } elseif ($n - $nudged -lt 900) { $script:lent++; if ($script:lent -eq 2) { $script:needFront = $true; Say 'note' 'that was it, twice: from now on voice mode is started in front' } } }
       if ($sure -or (-not $busy -and $n - $mic -gt $late)) {
         if (-not $sure) { $script:unsure++ }
         $when = 'button pressed ' + $at + ', microphone ' + $mic + ', Stop ' + $(if ($stop) { $stop } else { 'not seen' }) + ', Listening ' + $(if ($listen) { $listen } else { 'not seen' }) + $(if ($mute) { ', microphone off ' + $muteAt }) + $(if (-not $sure) { '; not sure, so waited; box: ' + $(if ($raw.Length -gt 60) { $raw.Length } else { $raw }) + '; buttons: ' + (@($b | Select-Object -Last 8 | ForEach-Object { $_.Name } | Where-Object { $_.Length -le 24 }) -join ' | ') })
@@ -933,7 +1050,7 @@ function Start-Voice($h, $ms) { # presses the voice button and waits until Claud
     elseif (-not $v -and $menu -and $b.Count -and -not (Pick $b $sideNames $null) -and $b.Count -lt $known.Count) { # neither its own buttons nor the voice button are left: something lies over them
       $n = $c.ElapsedMilliseconds; if (-not $hidden) { $hidden = $n } elseif ($n - $hidden -gt 1300) { return @{ how = 'asks'; mute = $mute; names = ((@($b | ForEach-Object { $_.Name } | Where-Object { $_ -and $_.Length -le 24 -and -not $known.ContainsKey($_) } | Select-Object -Unique -First 6) -join ' | ') -replace '[^\x20-\x7e]', '') } }
     } else { $hidden = 0 }
-    if ($v -and $v.On -and $presses -lt 3 -and ($presses -eq 0 -or $c.ElapsedMilliseconds - $at -gt 3000)) { try { [Sound]::Mark(); Press $v; $presses++; $at = $c.ElapsedMilliseconds } catch { } }
+    if ($v -and $v.On -and $presses -lt 3 -and ($presses -eq 0 -or $c.ElapsedMilliseconds - $at -gt $(if ($quiet) { 900 } else { 3000 }))) { if ($quiet) { Say 'note' 'a quiet press did not start voice mode, so the usual way' }; try { [Sound]::Mark(); if ($script:needFront) { Lend-Front $h }; Press $v ($presses -gt 0); $quiet = $script:hushed -and -not $script:needFront; $presses++; $at = $c.ElapsedMilliseconds } catch { } }
     Start-Sleep -Milliseconds 60
   }
   return @{ how = $(if ($presses) { 'pressed' } elseif ($b.Count) { 'nobutton' } else { 'nowindow' }); names = (Names $b); mute = $mute }
@@ -956,7 +1073,7 @@ function Pass-On($h, $text) {
         $k = ''; try { $k = (Read-Chat $h).saidKey } catch { }; if ($k -and $k -ne $before) { if ($has -eq $want) { [void](Fill-Box $h '') }; return $way }
         if ($has -ne $want) { if ($n - $sentAt -gt 2000) { break }; continue }; if ($n - $sentAt -lt 500) { continue }
       }
-      if ($has -ne $want) { continue }
+      if ($has -ne $want) { if (-not $has -and $script:hushed -and $n -gt 500) { [void](Fill-Box $h $text $true) }; continue }
       $go = $null; try { $go = Pick @(Buttons $h) @('^send( message)?$') $null } catch { }
       if ($go -and $go.On -and $way -ne 'the button') { Press $go; $way = 'the button'; $sentAt = $n }
       elseif ($n -gt 180 -and $enter -lt 2) { # in voice mode Stop sits where the send button would be: then Enter sends it, for which Claude needs the keyboard for a moment. The first press after coming to the front often goes nowhere, so look and press again while it is still there
@@ -975,7 +1092,7 @@ function Hang-Up($h) {
     if ($b.Count -and -not (Voice-On $b)) { Say 'note' ('hung up' + $(if ($did.Count) { ' by ' + ($did -join ', then ') } else { ': it was off already' })); return $true }
     if ($try -lt 2) {
       $x = Pick $b $stopNames 'response|generat|shar'
-      if ($x) { try { Press $x; $did += ('pressing "' + $x.Name + '"') } catch { $did += 'a press that failed' } } else { $did += 'no Stop button' }
+      if ($x) { try { Press $x ($try -gt 0); $did += ('pressing "' + $x.Name + '"') } catch { $did += 'a press that failed' } } else { $did += 'no Stop button' }
     } elseif ($try -eq 2) { # Esc in the message box ends it too
       $f = [Hc]::Foreground(); if ([Hc]::Front($h)) { Focus-Box $h; Start-Sleep -Milliseconds 120; [void][Hc]::PressKey($h, 0x1B); $did += 'Esc' }; if ($f -ne $h) { $s = $script:stage; [Hc]::KeepBack($h, $f, -not ($s -and $s.keep), $(if ($s) { $s.above } else { [IntPtr]::Zero })) }
     } elseif ($try -eq 3) { Note-Home; Open-Link 'https://claude.ai/new'; $did += 'leaving the chat' }   # better than leaving the microphone open
@@ -1085,7 +1202,7 @@ function New-Talk($h, $view) {
   $k = ''; $p = ''; $w = ''; try { $r = Read-Chat $h; $k = $r.saidKey; $p = $r.reply; $w = Box-Words $h } catch { }
   $n = Now
   return @{ h = $h; view = $view; typed = $false; key = $k; reply = $p; said = ''; live = $w; at = $n; real = $n; ready = $n; busy = $false; saidAt = 0; first = 0; streamed = 0; sawStream = $false; heard = $false
-    miss = 0; gone = 0; bye = $false; ask = $false; how = 0; shown = 0; box = $false; spoke = 0; began = 0; grey = 0; long = $false; guessFrom = 0; opening = $true; turns = 0; left = 0; kept = $false; keptAt = 0; limAt = 0; lim0 = [bool](Limit-Seen $h); early = $false; mute = $false; muteAt = 0; sure = $true; passed = 0; tries = 0; first1 = $true }
+    miss = 0; gone = 0; bye = $false; ask = $false; how = 0; shown = 0; box = $false; spoke = 0; began = 0; grey = 0; long = $false; guessFrom = 0; opening = $true; turns = 0; left = 0; kept = $false; keptAt = 0; limAt = 0; lim0 = [bool](Limit-Seen $h); early = $false; mute = $false; muteAt = 0; ons = 0; sure = $true; passed = 0; tries = 0; first1 = $true }
 }
 function Left-It($t) { # Claude is in view and you went to another chat in it: what is said there is not part of this conversation
   $s = $script:stage; if (-not $t.kept -or -not $s -or -not $s.keep -or (-not $s.held -and -not $t.left)) { return $false }
@@ -1102,7 +1219,7 @@ function Begin-Voice($mode, $view, $skipFull, $pad) {
     # Already in a voice chat of your own? Then leave it alone: changing the page or ending it here would cut you off.
     [Hc]::WakeAccessibility($h); try { $b = @(Buttons $h $isPressable) } catch { }
     if (Voice-On $b) {
-      $m = Pick $b $mutedNames $null; if ($m) { try { Press $m } catch { } }
+      $m = Pick $b $mutedNames $null; if ($m) { try { Press $m $true } catch { } }
       Say 'already' ''; if ($full) { [void][Hc]::Front($h) } elseif ($view -eq 'bar') { Message 'You are already in a voice chat with Claude. Press Stop there first.' 5000 }; return
     }
   } else { $h = Find-Claude $(if ($full) { 'full' } else { $mode }); if (-not $h) { if ($script:asked) { $script:asked = $false; [Hc]::NoWords(); Say 'ended' 'you asked how much is left'; return }; [Bar]::Hide(); if (Quit) { Say 'ended' 'closed before it started' } else { Say 'nowindow' ''; Message 'I could not find Claude. Open the Claude app and sign in, then try again.' 7000 }; return }; [Hc]::WakeAccessibility($h); $b = @() }
@@ -1237,7 +1354,7 @@ function Follow-Voice {
   }
   $t.miss = 0; $t.gone = 0; $t.how = $r.how
   if ($t.mute -and -not $t.early -and $now - $t.muteAt -gt 500) { # its microphone was off while you finished your sentence: on again
-    $b = @(); try { $b = @(Buttons $h) } catch { }; $m = Pick $b $mutedNames $null; if ($m) { $t.muteAt = $now; try { Press $m } catch { } } elseif (Pick $b $liveNames $null) { $t.mute = $false; Say 'note' 'microphone on again' }
+    $b = @(); try { $b = @(Buttons $h) } catch { }; $m = Pick $b $mutedNames $null; if ($m) { $t.muteAt = $now; try { if ($script:needFront) { Note-Place; Lend-Front $h; [Hc]::HoldFront($false) }; Press $m ($t.ons -gt 0) } catch { }; $t.ons++; if ($script:needFront) { Hold-Back } } elseif (Pick $b $liveNames $null) { $t.mute = $false; Say 'note' 'microphone on again' }
   }
   if ($t.early) { if (-not (Said-All) -and $now - $t.ready -lt 40000) { $t.at = $t.real = $now; return }; if (Hand-Over $t $now 'said before Claude was ready') { return } }
   $quiet = [Sound]::QuietFor; $loud = $quiet -ge 0 -and $quiet -lt 900; if ($loud) { $t.heard = $true }
@@ -1320,7 +1437,7 @@ function Cut-Off($h, $wait) {
   while ($c.ElapsedMilliseconds -lt 9000) {
     $x = $null; $live = $true; try { $x = Pick @(Buttons $h) @('^stop( response| generating| answering| claude)?$') $null; $live = $x -or (Read-Chat $h).streaming } catch { }
     if ($live) { $seen = $true } elseif ($seen -or $c.ElapsedMilliseconds -ge $wait) { if ($did) { Say 'note' ('answer cut off after ' + $c.ElapsedMilliseconds + ' ms, Stop pressed ' + $did + ' times') }; return $true }
-    if ($x -and $x.On -and $c.ElapsedMilliseconds - $at -gt 1500) { Note-Place; try { Press $x; $did++; $at = $c.ElapsedMilliseconds } catch { }; Hold-Back }
+    if ($x -and $x.On -and $c.ElapsedMilliseconds - $at -gt 1500) { Note-Place; try { Press $x ($did -gt 0); $did++; $at = $c.ElapsedMilliseconds } catch { }; Hold-Back }
     if (Quit) { return $false }; Start-Sleep -Milliseconds 60; Hold-Back
   }
   Say 'note' ('the answer did not stop; Stop pressed ' + $did + ' times; buttons: ' + (Names @(Buttons $h))); return $false
@@ -1373,13 +1490,15 @@ function Send-Typed($text) {
         $why = "no send button ($way)"
         for ($i = 0; $i -lt 14; $i++) {
           if (Quit) { [void](Fill-Box $h $had); Hold-Back; End-Talk 'closed'; return }
-          Start-Sleep -Milliseconds 110; $has = Squash (Box-Words $h)
+          Start-Sleep -Milliseconds $(if ($i) { 110 } else { 60 }); $has = Squash (Box-Words $h)
+          if (-not $has -and $i -eq 4 -and $script:hushed) { Say 'note' 'writing quietly did nothing'; Note-Place; [void](Fill-Box $h $text $true); Hold-Back }
           if ($has -and $has -ne $want) { $why = "the box held something else too ($way)"; if ($i % 4 -eq 3) { Note-Place; [void](Fill-Box $h $text); Hold-Back }; continue }   # an old draft, perhaps, or a key that landed there: never send that along
           $u = Page-Url $h; if ($t.sent -and (Is-New $page) -and (Is-Chat $u)) { $page = $u }      # the first message has just made it a chat
           if ($has -and $u -eq $page) {
             $go = Pick @(Buttons $h) @('^send( message)?$') $null
             if ($go -and $go.On) {
-              Note-Place; Press $go; $t.key = ''; $t.reply = ''; $t.busy = $true; $t.at = $t.sent = $t.saidAt = Now; $t.streamed = 0; Say 'sent' $way; $t.kept = $false; if ($script:lost) { $script:lost = $false; [Bar]::Hint('I could not open your last chat, so this is a new one') }
+              Note-Place; Press $go; if ($script:hushed) { for ($j = 0; $j -lt 14 -and (Squash (Box-Words $h)) -eq $want; $j++) { Start-Sleep -Milliseconds 50 }; if ($j -eq 14) { $go = Pick @(Buttons $h) @('^send( message)?$') $null; Say 'note' ('a quiet press did not send it' + $(if ($go) { ', so the usual way' })); if ($go) { Press $go $true } } }
+              $t.key = ''; $t.reply = ''; $t.busy = $true; $t.at = $t.sent = $t.saidAt = Now; $t.streamed = 0; Say 'sent' $way; $t.kept = $false; if ($script:lost) { $script:lost = $false; [Bar]::Hint('I could not open your last chat, so this is a new one') }
               if ($way -eq 'typing') { Start-Sleep -Milliseconds 200 }; Hold-Back; return
             }
           }
@@ -1512,6 +1631,8 @@ function Obey($line) {
     'ears' { $script:ears = $a[1] -eq 'on' }
     'idle' { $script:typeWait = $(if ([float]$a[1] -le 0) { 0 } else { [Math]::Max(3000, [Math]::Min(600000, [int]([float]$a[1] * 1000))) }) }
     'startup' { Startup-Set $a[1] }
+    'drift' { [Bar]::Drift($line.Trim().Substring(6)) }
+    'paint' { [Bar]::Paint($(if ($a.Count -eq 21) { [string[]]$a[1..20] } else { $null })) }
     'look' { [Bar]::Theme($a.Count -gt 3 -and $a[3] -eq 'light'); [Bar]::Look([float]$a[1], [float]$a[2]) }
     'spot' { if ($a[1] -eq 'none') { [Bar]::Spot($false, 0, 0, $false) } else { [Bar]::Spot($true, [int]$a[1], [int]$a[2], $a[3] -eq '1') } }
     'place' { if (-not $script:talk) { $script:lone = 0; [Bar]::Show(); [Bar]::State('place') } }

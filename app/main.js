@@ -24,7 +24,7 @@ let life = [], loaded = false; const LIFE = () => path.join(app.getPath('userDat
 const wrote = t => { life.push(new Date().toLocaleString() + '  ' + t); life = life.slice(-40); try { fs.writeFileSync(LIFE(), JSON.stringify(life)); } catch {} };
 process.on('uncaughtException', e => wrote('a fault, still running: ' + String(e && e.stack || e).slice(0, 300)));
 app.on('child-process-gone', (e, d) => wrote('a part of the program stopped: ' + d.type + ', ' + d.reason));
-const paintWindow = () => { nativeTheme.themeSource = { light: 'light', auto: 'system' }[kept.theme] || 'dark'; win?.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#26173a' : '#f5eff8'); };
+const ground = () => kept.ground || (nativeTheme.shouldUseDarkColors ? '#26173a' : '#f5eff8'), paintWindow = () => { nativeTheme.themeSource = kept.ground ? kept.light ? 'light' : 'dark' : { light: 'light', auto: 'system' }[kept.theme] || 'dark'; win?.setBackgroundColor(ground()); };   // ground: the colour of a theme, if one is worn
 
 // ---- the window ----
 const send = (what, ...a) => { if (win && !win.isDestroyed()) win.webContents.send('hey-' + what, ...a); };
@@ -39,7 +39,7 @@ const spot = () => { // the last place, if a screen is still there
   return ok ? b : { width: b.width, height: b.height };
 };
 const open = hidden => {
-  win = new BrowserWindow({ ...spot(), minWidth: 340, minHeight: 480, show: false, title: 'Hey Claude', icon: path.join(__dirname, 'icon.ico'), backgroundColor: nativeTheme.shouldUseDarkColors ? '#26173a' : '#f5eff8',
+  win = new BrowserWindow({ ...spot(), minWidth: 340, minHeight: 480, show: false, title: 'Hey Claude', icon: path.join(__dirname, 'icon.ico'), backgroundColor: ground(),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false } });
   win.setMenu(null); if (kept.max) win.maximize(); if (hidden) { away = true; win.hide(); } else win.once('ready-to-show', () => show('it started'));
   win.on('close', e => { const b = win.getNormalBounds(); kept.bounds = b; kept.max = win.isMaximized(); keep(); if (quitting) return; e.preventDefault(); tuck('the X or Alt+F4'); tellOnce(); });
@@ -47,6 +47,7 @@ const open = hidden => {
   win.on('minimize', () => { if (offBar) { tuck('minimized, kept off the taskbar'); tellOnce(); } });
   win.on('focus', stayAway); win.on('restore', stayAway); setInterval(stayAway, 700);
   for (const x of ['show', 'hide', 'minimize', 'restore']) win.on(x, seen);
+  win.on('enter-full-screen', () => send('full', true)); win.on('leave-full-screen', () => send('full', false));
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); win.webContents.on('will-navigate', e => e.preventDefault());
   win.webContents.on('did-start-navigation', d => { if (d.isMainFrame && !d.isSameDocument) stopHelper(); });
   win.webContents.on('render-process-gone', (e, d) => { wrote('the screen part stopped and starts again: ' + d.reason + ' ' + d.exitCode); if (!quitting) setTimeout(() => win && !win.isDestroyed() && win.loadURL(HOME), 1000); });
@@ -83,7 +84,7 @@ const startup = want => { if (want !== 'state') app.setLoginItemSettings({ ...lo
 // ---- what the page may ask for, and nothing else ----
 const asks = {
   'helper-start': id => startHelper(+id), 'helper-write': (id, t) => { if (helper?.id === +id) helper.c.stdin.write(String(t)); }, 'helper-stop': id => { if (helper?.id === +id) stopHelper(); },
-  startup: want => startup(want === 'on' || want === 'off' ? want : 'state'), show: () => show('its own screen asked'), hide: () => tuck('Hide by the clock'), life: () => life, theme: t => { kept.theme = ['light', 'auto'].includes(t) ? t : 'dark'; keep(); paintWindow(); }, 'off-taskbar': on => { offBar = !!on; },
+  startup: want => startup(want === 'on' || want === 'off' ? want : 'state'), show: () => show('its own screen asked'), hide: () => tuck('Hide by the clock'), life: () => life, theme: (t, g, l) => { kept.theme = ['light', 'auto'].includes(t) ? t : 'dark'; kept.ground = /^#[0-9a-f]{6}$/.test(g) ? g : ''; kept.light = !!l; keep(); paintWindow(); }, 'off-taskbar': on => { offBar = !!on; }, full: on => { if (win.isVisible()) win.setFullScreen(on === undefined ? !win.isFullScreen() : !!on); },
   tray: o => { live = /^Listening/.test(o.tip); if (/^data:image\/png;base64,/.test(o.icon)) tray?.setImage(picture(o.icon)); tray?.setToolTip('Hey Claude\n' + String(o.tip).slice(0, 60)); menu(); return true; },
   shortcut: on => { globalShortcut.unregister(KEYS); return on ? globalShortcut.register(KEYS, () => send('shortcut')) : false; },
   'open-claude': () => shell.openExternal('claude://claude.ai/new'), 'mic-settings': () => shell.openExternal('ms-settings:privacy-microphone')
