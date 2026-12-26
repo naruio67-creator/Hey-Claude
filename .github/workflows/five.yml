@@ -22,7 +22,7 @@ jobs:
           $f = curl.exe -sS "https://raw.githubusercontent.com/naruio67-creator/Hey-Claude/main/updates/latest.json" | ConvertFrom-Json; "feed: $($f.version) $($f.commit)"
           foreach ($n in $f.files.PSObject.Properties.Name) { "$n " + (curl.exe -sS -o NUL -w '%{http_code} %{time_total}s %{size_download}' "https://raw.githubusercontent.com/naruio67-creator/Hey-Claude/$($f.commit)/app/$n") }
       - name: It becomes 5.0
-        run: node build/old.mjs 5.0.0; if ($LASTEXITCODE) { throw '5.0 did not come' }
+        run: node build/old.mjs 5.2.0; if ($LASTEXITCODE) { throw '5.0 did not come' }
       - name: It becomes the new one
         run: |
           New-Item -ItemType Directory out -Force | Out-Null; & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /optimize /out:out\code.exe lab\code.cs; if ($LASTEXITCODE) { throw 'the stand-in for Claude Code was not built' }
