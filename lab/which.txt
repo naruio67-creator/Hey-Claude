@@ -1,11 +1,2 @@
-a1
-a2
-a4
-a5
-a7
-a8
-m6
-v1
-h1
-look the big
+all
 +meter
