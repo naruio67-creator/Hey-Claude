@@ -180,7 +180,8 @@ select option{background:var(--card);color:var(--ink)}
 #wall,#scene{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
 :root[data-worn] body{background:linear-gradient(var(--top),var(--low)) fixed}
 #app{position:relative}
-:root[data-worn] :is(.card,#answers,.btn,.pick,.add input,#power){background:color-mix(in srgb,var(--card) 88%,transparent)}
+:root[data-worn] :is(.card,.btn,.pick,.add input){background:color-mix(in srgb,var(--card) 88%,transparent)}
+:root[data-worn] :is(#answers,#power){background:color-mix(in srgb,var(--card) 88%,transparent)}   /* apart from the line above: a name with # in it would make that whole line stronger than the ones below */
 :root[data-worn] .card :is(.btn,.pick){background:var(--card2)}
 :root[data-worn] .stack .pick,:root[data-worn] .add input{background:color-mix(in srgb,var(--ground) 80%,transparent)}
 :root[data-worn] :is(.btn.strong,.live #power){background:var(--acc)}
