@@ -26,4 +26,4 @@ jobs:
       - name: It becomes the new one
         run: |
           New-Item -ItemType Directory out -Force | Out-Null; & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /optimize /out:out\code.exe lab\code.cs; if ($LASTEXITCODE) { throw 'the stand-in for Claude Code was not built' }
-          node build/five.mjs (Get-Content want.txt -Raw).Trim() five.json; if ($LASTEXITCODE) { throw 'the update did not go well' }
+          node build/five.mjs (Get-Content want.txt -Raw).Trim() six.json; if ($LASTEXITCODE) { throw 'the update did not go well' }
