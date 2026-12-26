@@ -32,7 +32,7 @@ public static class Hc {
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
-  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+ 
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int n);
   [DllImport("user32.dll")] static extern bool GetWindowPlacement(IntPtr h, ref PLACE p);
   [DllImport("user32.dll")] static extern bool SetWindowPlacement(IntPtr h, ref PLACE p);
@@ -122,7 +122,7 @@ public static class Hc {
   // While the pop-up works, Claude's window is made fully see-through, and clicks pass through it.
   // Its old style is kept on the window itself, so it can always be put right, even by the next run.
   const string Mark = "HeyClaudeOldStyle";
-  [DllImport("user32.dll", SetLastError = true, EntryPoint = "SetWindowPos")] static extern bool Pos(IntPtr h, IntPtr a, int x, int y, int w, int t, uint f); [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll", SetLastError = true, EntryPoint = "SetWindowPos")] static extern bool Pos(IntPtr h, IntPtr a, int x, int y, int w, int t, uint f);
   static string One(IntPtr h, string n, bool ok) { int e = Marshal.GetLastWin32Error(); System.Threading.Thread.Sleep(120); int ex = GetWindowLong(h, -20); return n + ": " + ok + " err " + e + " ex " + ex.ToString("X") + "; "; }
   public static string TryTop(IntPtr h) { IntPtr T = new IntPtr(-1); string r = "start " + GetWindowLong(h, -20).ToString("X") + "; ";
     r += One(h, "waiting", Pos(h, T, 0, 0, 0, 0, 0x13)); if ((GetWindowLong(h, -20) & 8) != 0) return r;
