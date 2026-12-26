@@ -809,7 +809,8 @@ function Pick($buttons, $patterns, $avoid) {
   return $null
 }
 # Presses without bringing Claude's window to the front (see Quiet). $front: the usual way, which does: for a second try after a press that did nothing, and for voice mode if it turned out that Claude's microphone only opens in front.
-$hushed = $false; $needFront = $false      # hushed: the last press or the last writing was a quiet one. needFront: found out that Claude's microphone wants its window in front
+$hushed = $false; $needFront = $false; $quietOk = $false; $lent = 0      # hushed: the last press or the last writing was a quiet one. needFront: found out that Claude's microphone wants its window in front. quietOk: found out that it does not. lent: how often it opened right after the window got the front
+function Lend-Front($h) { [Hc]::HoldFront($false); [void][Hc]::Front($h); [Hc]::HoldFront($true) }      # for a moment: the next Hold-Back gives it back. Much faster than a press through UI Automation, which can wait two seconds for the front and makes the taskbar flash
 function Press($b, $front) {
   $p = $null; $script:hushed = $false
   if (-not $front -and $b.Win) {
@@ -1029,14 +1030,14 @@ function Start-Voice($h, $ms) { # presses the voice button and waits until Claud
     if (Voice-On $b) {
       $n = $c.ElapsedMilliseconds; if (-not $mic) { $mic = $n }
       if (-not $mute) { # off from before? on it goes. You are talking already? Then off, until you are done: half a sentence is worse than none, and the app passes on the whole one
-        $m = Pick $b $mutedNames $null; if ($m) { Press $m ($script:needFront -or $ons -gt 0); $ons++; Start-Sleep -Milliseconds 300; continue }
-        if (Said-Enough ([Hc]::Words)) { $m = Pick $b $liveNames $null; if ($m -and $m.On) { try { Press $m $script:needFront; $mute = $true; $muteAt = $c.ElapsedMilliseconds; $again = 0 } catch { } } }
+        $m = Pick $b $mutedNames $null; if ($m) { if ($script:needFront) { Lend-Front $h }; Press $m ($ons -gt 0); $ons++; Start-Sleep -Milliseconds 300; continue }
+        if (Said-Enough ([Hc]::Words)) { $m = Pick $b $liveNames $null; if ($m -and $m.On) { try { Press $m; $mute = $true; $muteAt = $c.ElapsedMilliseconds; $again = 0 } catch { } } }
       } elseif ($again -lt 2 -and $c.ElapsedMilliseconds - $muteAt -gt 350) { $m = Pick $b $liveNames $null; if ($m -and $m.On) { $again++; $muteAt = $c.ElapsedMilliseconds; try { Press $m $true } catch { } } }   # that press did not count
       $raw = Box-Raw $h; $busy = $raw -match '^(connecting|starting|loading|getting ready|one moment)' -or [bool](Pick $b @('^(connecting|starting|loading)') $null)
       if (-not $stop -and (Pick $b $stopNames 'response|generat|shar')) { $stop = $n }; if (-not $listen -and $raw -match '^listening') { $listen = $n }
       $sure = -not $busy -and ($stop -or $listen)
-      if ($quiet -and -not $sure -and -not $nudged -and $n - $mic -gt 2000) { $nudged = $n; Say 'note' 'voice mode was started quietly and takes long, so its window gets the front for a moment'; [Hc]::HoldFront($false); [void][Hc]::Front($h); [Hc]::HoldFront($true); Start-Sleep -Milliseconds 60; continue }
-      if ($sure -and $nudged -and $n - $nudged -lt 900) { $script:needFront = $true; Say 'note' 'that was it: from now on voice mode is started in front' }
+      if ($quiet -and -not $sure -and -not $nudged -and $n - $mic -gt $(if ($script:quietOk) { 5000 } else { 2000 })) { $nudged = $n; Say 'note' 'voice mode was started quietly and takes long, so its window gets the front for a moment'; Lend-Front $h; Start-Sleep -Milliseconds 60; continue }
+      if ($sure -and $quiet) { if (-not $nudged) { $script:quietOk = $true } elseif ($n - $nudged -lt 900) { $script:lent++; if ($script:lent -eq 2) { $script:needFront = $true; Say 'note' 'that was it, twice: from now on voice mode is started in front' } } }
       if ($sure -or (-not $busy -and $n - $mic -gt $late)) {
         if (-not $sure) { $script:unsure++ }
         $when = 'button pressed ' + $at + ', microphone ' + $mic + ', Stop ' + $(if ($stop) { $stop } else { 'not seen' }) + ', Listening ' + $(if ($listen) { $listen } else { 'not seen' }) + $(if ($mute) { ', microphone off ' + $muteAt }) + $(if (-not $sure) { '; not sure, so waited; box: ' + $(if ($raw.Length -gt 60) { $raw.Length } else { $raw }) + '; buttons: ' + (@($b | Select-Object -Last 8 | ForEach-Object { $_.Name } | Where-Object { $_.Length -le 24 }) -join ' | ') })
@@ -1049,7 +1050,7 @@ function Start-Voice($h, $ms) { # presses the voice button and waits until Claud
     elseif (-not $v -and $menu -and $b.Count -and -not (Pick $b $sideNames $null) -and $b.Count -lt $known.Count) { # neither its own buttons nor the voice button are left: something lies over them
       $n = $c.ElapsedMilliseconds; if (-not $hidden) { $hidden = $n } elseif ($n - $hidden -gt 1300) { return @{ how = 'asks'; mute = $mute; names = ((@($b | ForEach-Object { $_.Name } | Where-Object { $_ -and $_.Length -le 24 -and -not $known.ContainsKey($_) } | Select-Object -Unique -First 6) -join ' | ') -replace '[^\x20-\x7e]', '') } }
     } else { $hidden = 0 }
-    if ($v -and $v.On -and $presses -lt 3 -and ($presses -eq 0 -or $c.ElapsedMilliseconds - $at -gt $(if ($quiet) { 900 } else { 3000 }))) { if ($quiet) { Say 'note' 'a quiet press did not start voice mode, so the usual way' }; try { [Sound]::Mark(); Press $v ($script:needFront -or $presses -gt 0); $quiet = $script:hushed; $presses++; $at = $c.ElapsedMilliseconds } catch { } }
+    if ($v -and $v.On -and $presses -lt 3 -and ($presses -eq 0 -or $c.ElapsedMilliseconds - $at -gt $(if ($quiet) { 900 } else { 3000 }))) { if ($quiet) { Say 'note' 'a quiet press did not start voice mode, so the usual way' }; try { [Sound]::Mark(); if ($script:needFront) { Lend-Front $h }; Press $v ($presses -gt 0); $quiet = $script:hushed -and -not $script:needFront; $presses++; $at = $c.ElapsedMilliseconds } catch { } }
     Start-Sleep -Milliseconds 60
   }
   return @{ how = $(if ($presses) { 'pressed' } elseif ($b.Count) { 'nobutton' } else { 'nowindow' }); names = (Names $b); mute = $mute }
@@ -1353,7 +1354,7 @@ function Follow-Voice {
   }
   $t.miss = 0; $t.gone = 0; $t.how = $r.how
   if ($t.mute -and -not $t.early -and $now - $t.muteAt -gt 500) { # its microphone was off while you finished your sentence: on again
-    $b = @(); try { $b = @(Buttons $h) } catch { }; $m = Pick $b $mutedNames $null; if ($m) { $t.muteAt = $now; try { Press $m ($script:needFront -or $t.ons -gt 0) } catch { }; $t.ons++ } elseif (Pick $b $liveNames $null) { $t.mute = $false; Say 'note' 'microphone on again' }
+    $b = @(); try { $b = @(Buttons $h) } catch { }; $m = Pick $b $mutedNames $null; if ($m) { $t.muteAt = $now; try { if ($script:needFront) { Note-Place; Lend-Front $h; [Hc]::HoldFront($false) }; Press $m ($t.ons -gt 0) } catch { }; $t.ons++; if ($script:needFront) { Hold-Back } } elseif (Pick $b $liveNames $null) { $t.mute = $false; Say 'note' 'microphone on again' }
   }
   if ($t.early) { if (-not (Said-All) -and $now - $t.ready -lt 40000) { $t.at = $t.real = $now; return }; if (Hand-Over $t $now 'said before Claude was ready') { return } }
   $quiet = [Sound]::QuietFor; $loud = $quiet -ge 0 -and $quiet -lt 900; if ($loud) { $t.heard = $true }
