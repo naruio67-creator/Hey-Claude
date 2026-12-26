@@ -872,112 +872,6 @@ namespace ClaudeMeter
         }
     }
 
-    // One theme to choose, drawn in its own colours.
-    class ThemeCard : Control
-    {
-        public readonly Theme Theme;
-        bool over, ticked;
-        Scene scene;
-        double now = -1; // the moment to show; below 0 it stands still
-
-        public ThemeCard(Theme theme)
-        {
-            SetStyle(ControlStyles.Selectable | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
-            Theme = theme;
-            Text = theme.Name;
-            TabStop = true;
-            Cursor = Cursors.Hand;
-            AccessibleRole = AccessibleRole.RadioButton;
-        }
-
-        protected override void OnMouseEnter(EventArgs e) { over = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { over = false; Invalidate(); base.OnMouseLeave(e); }
-        protected override void OnMouseDown(MouseEventArgs e) { Focus(); base.OnMouseDown(e); }
-        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
-        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
-        protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Space) OnClick(e); base.OnKeyDown(e); }
-
-        // Asks for the next picture when the card is one that moves: the one that is pointed at, and the chosen one.
-        public void Advance(double time) { if (over || ClaudeMeter.Theme.Now == Theme) { now = time; Invalidate(); } }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            Graphics g = e.Graphics;
-            g.Clear(Iron.Metal);
-            Painter.Smooth(g);
-            bool chosen = ClaudeMeter.Theme.Now == Theme;
-            if (chosen || over || Focused)
-                using (var ring = Forge.Outline(new RectangleF(1, 1, Width - 3, Height - 3), 10 * Iron.Scale))
-                using (var pen = new Pen(chosen ? Painter.Good : Painter.Brass, 2 * Iron.Scale)) g.DrawPath(pen, ring);
-            if (scene == null || chosen != ticked)
-            {
-                if (scene != null) scene.Dispose();
-                ticked = chosen;
-                Theme.Wear(delegate { scene = Painter.BuildCard(Width, Height, Iron.Scale, chosen); });
-            }
-            g.DrawImage(scene.Paint(now).Face, new Rectangle(0, 0, Width, Height), 0, 0, Width, Height, GraphicsUnit.Pixel);
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing && scene != null) scene.Dispose();
-            base.Dispose(disposing);
-        }
-    }
-
-    class ThemeForm : IronForm
-    {
-        readonly Action<Theme> pick;
-        readonly List<IronButton> tabs = new List<IronButton>();
-        readonly List<ThemeCard> cards = new List<ThemeCard>();
-        readonly List<string> sets = new List<string>();
-        readonly System.Windows.Forms.Timer moving = new System.Windows.Forms.Timer { Interval = 31 };
-        readonly Stopwatch clock = Stopwatch.StartNew();
-
-        public ThemeForm(Settings settings, Action<Theme> pick) : base("Themes", 722, 526)
-        {
-            this.pick = pick;
-            foreach (Theme t in Theme.All) if (!sets.Contains(t.Set)) sets.Add(t.Set);
-            for (int i = 0; i < sets.Count; i++)
-            {
-                string set = sets[i];
-                float wide = (662f + 6) / sets.Count;
-                IronButton tab = Put(new IronButton(set), 30 + i * wide, 72, wide - 6, 34);
-                tab.Click += delegate { Open(set); };
-                tabs.Add(tab);
-            }
-            CancelButton = AcceptButton = Put(new IronButton("Done") { DialogResult = DialogResult.OK }, 582, 470, 110, 36);
-            var turn = Put(new IronCheck("Next theme every", settings.SwitchThemes), 34, 472, 186, 32);
-            var hours = Put(new IronNumber(settings.SwitchHours) { Min = 1, Max = 48, Unit = "h" }, 224, 472, 146, 32);
-            var move = Put(new IronCheck("Animate", settings.Animate), 398, 472, 150, 32);
-            // Counts from now, so that the theme does not change the moment this is ticked.
-            turn.CheckedChanged += delegate { settings.SwitchThemes = turn.Checked; settings.ThemeSince = DateTime.UtcNow.Ticks; };
-            FormClosed += delegate { settings.SwitchHours = hours.Value; };
-            move.CheckedChanged += delegate { settings.Animate = move.Checked; pick(Theme.Now); };
-            Open(Theme.Now.Set);
-            moving.Tick += delegate { if (settings.Animate) foreach (ThemeCard card in cards) card.Advance(4 + clock.Elapsed.TotalSeconds); };
-            moving.Start();
-            FormClosed += delegate { moving.Dispose(); };
-        }
-
-        // Shows one page of themes.
-        void Open(string set)
-        {
-            foreach (ThemeCard old in cards) { Controls.Remove(old); old.Dispose(); }
-            cards.Clear();
-            for (int i = 0; i < sets.Count; i++) { tabs[i].Lit = sets[i] == set; tabs[i].Invalidate(); }
-            foreach (Theme t in Theme.All.FindAll(t => t.Set == set))
-            {
-                int i = cards.Count;
-                bool few = Theme.All.FindAll(q => q.Set == set).Count < 3; // a page with room to spare shows them larger
-                var card = few ? Put(new ThemeCard(t), 30, 122 + i * 112, 662, 102) : Put(new ThemeCard(t), 30 + i % 2 * 334, 118 + i / 2 * 86, 328, 80);
-                card.Click += delegate { pick(card.Theme); Dress(); };
-                cards.Add(card);
-                if (t == Theme.Now) ActiveControl = card;
-            }
-        }
-    }
-
     // A bar to drag, from 0 to 100.
     class IronSlider : Control
     {
@@ -1252,7 +1146,7 @@ namespace ClaudeMeter
 
         void TellHost()
         {
-            Host.Tell("look", new { show = settings.Hidden ? "none" : settings.InTray ? "strip" : settings.Compact ? "small" : "bar", theme = settings.Theme, used = settings.ShowUsed, animate = settings.Animate });
+            Host.Tell("look", new { show = settings.Hidden ? "none" : settings.InTray ? "strip" : settings.Compact ? "small" : "bar", theme = settings.Theme, used = settings.ShowUsed, animate = settings.Animate, turn = settings.SwitchThemes ? settings.SwitchHours : 0 });
         }
 
         void Obey(string line)
@@ -1273,7 +1167,8 @@ namespace ClaudeMeter
                     break;
                 case "used": settings.ShowUsed = more == "on"; settings.Save(); Redraw(); break;
                 case "animate": settings.Animate = more == "on"; settings.Save(); Redraw(); break;
-                case "theme": PickTheme(Theme.Named(more)); break;
+                case "theme": if (Theme.Named(more).Name != settings.Theme) PickTheme(Theme.Named(more)); break;
+                case "turn": settings.SwitchThemes = false; settings.Save(); break; // Hey Claude changes the theme by itself now, for all its parts at once
                 case "refresh": BeginRead(); break;
                 case "quiet": quiet = more == "on"; return;
                 case "say": Host.Say("spoke", Host.Speak(more) ? "yes" : "no"); return;
@@ -1290,7 +1185,6 @@ namespace ClaudeMeter
             IntPtr from = Native.GetForegroundWindow(); // the window you came from gets the keyboard back afterwards
             switch (which)
             {
-                case "themes": using (var f = new ThemeForm(settings, PickTheme)) f.ShowDialog(); break;
                 case "clear": using (var f = new TransparencyForm(settings, CurrentView(), DrawMeter)) f.ShowDialog(); break;
                 case "alerts": using (var f = new AlertForm(settings, TestAlert)) f.ShowDialog(); if (report != null) CheckAlerts(); break;
                 case "projects": using (var f = new ProjectForm(settings, Project.Dir, projects.FindAll(p => p.State != null).Count)) f.ShowDialog(); ReadProjects(); break;
@@ -1726,7 +1620,7 @@ namespace ClaudeMeter
             menu.Items.Add(every);
             Add("Open Claude usage page", false, delegate { Process.Start("https://claude.ai/settings/usage"); });
             menu.Items.Add(new ToolStripSeparator());
-            Add("Themes...", false, delegate { using (var f = new ThemeForm(settings, PickTheme)) f.ShowDialog(); });
+            if (Host.On) Add("Themes...", false, delegate { Host.Say("open", "themes"); });
             Add("Animate the theme", settings.Animate, delegate { settings.Animate = !settings.Animate; });
             Add("Transparency...", false, delegate { using (var f = new TransparencyForm(settings, CurrentView(), DrawMeter)) f.ShowDialog(); });
             Add("Show percent used instead of left", settings.ShowUsed, delegate { settings.ShowUsed = !settings.ShowUsed; });
@@ -1965,6 +1859,9 @@ namespace ClaudeMeter
             return true;
         }
 
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int most);
+        static string Title(IntPtr window) { var t = new StringBuilder(64); GetWindowText(window, t, 64); return t.ToString(); }
+
         public static bool FullScreenApp(Rectangle screen)
         {
             IntPtr h = GetForegroundWindow();
@@ -1973,6 +1870,7 @@ namespace ClaudeMeter
             if (h == IntPtr.Zero || !GetWindowRect(h, out r)) return false;
             GetWindowThreadProcessId(h, out process);
             if (process == Process.GetCurrentProcess().Id) return false;
+            if (Host.On && Title(h) == "Hey Claude") return false; // the app that this belongs to, in full screen
             var kind = new StringBuilder(64);
             GetClassName(h, kind, 64);
             string k = kind.ToString();

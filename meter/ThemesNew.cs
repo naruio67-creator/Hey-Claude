@@ -9,7 +9,7 @@ namespace ClaudeMeter
         {
             yield return new Theme
             {
-                Name = "Paper Ronin", About = "Ink, rice paper and one red stroke", Set = "Battle", Modern = true, Clean = true, Fresh = true, Day = true, Motion = Motion.Scenery, Corner = Corner.Soft, Emblem = Emblem.Sign, Rim = Rim.None, Finish = Finish.Plain, Token = Token.Gear,
+                Name = "Paper Ronin", About = "Ink, rice paper and a red sun", Set = "Battle", Modern = true, Clean = true, Fresh = true, Day = true, Motion = Motion.Scenery, Corner = Corner.Soft, Emblem = Emblem.Sign, Rim = Rim.None, Finish = Finish.Plain, Token = Token.Gear,
                 TrimLight = Rgb(43, 36, 32), Trim = Rgb(214, 144, 134), TrimDark = Rgb(214, 164, 146), PlateTop = Rgb(246, 240, 226), PlateBottom = Rgb(230, 219, 195), Metal = Rgb(237, 228, 209), Button = Rgb(208, 200, 182), Accent = Rgb(217, 163, 149), AccentDark = Rgb(223, 182, 166), Ink = Rgb(43, 36, 32), Faded = Rgb(100, 93, 87), Good = Rgb(177, 47, 41), Arc = Rgb(181, 48, 42), Well = Rgb(230, 219, 195), Warn = Rgb(141, 79, 0), Bad = Rgb(182, 35, 46), Asleep = Rgb(134, 128, 119), Digits = Rgb(43, 36, 32), Wave = Rgb(177, 47, 41), Mark = Rgb(177, 47, 41), Track = Rgb(205, 199, 187), Field = Rgb(251, 249, 243),
                 Tones = new[] { Hex("2b2420"), Hex("b5302a"), Hex("4a3d34"), Hex("8a7a66") }, Walls = "fibre",
                 Scene = "wave n=3 m=6 l=95 v=.25 t=1.2 a=.2 c=2 y=.55 g=6; fall s=paper n=9 z=3-6 v=14,4 w=4 h=.15 r=.5 f=1 a=.5 c=2; sweep p=6 d=.9 w=20 a=.2 c=1 k=.6",

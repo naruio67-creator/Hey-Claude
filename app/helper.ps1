@@ -263,7 +263,7 @@ public static class Hc {
   public static string FullScreen() {
     IntPtr f = GetForegroundWindow(); if (f == IntPtr.Zero) return "";
     string c = Cls(f);
-    if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd") return "";
+    if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || Text(f) == "Hey Claude") return "";   // this app itself, in full screen, is no game
     int s; if (SHQueryUserNotificationState(out s) == 0 && (s == 3 || s == 4)) return Text(f) + " ";
     RECT w; MONITORINFO m = new MONITORINFO(); m.Size = Marshal.SizeOf(typeof(MONITORINFO));
     if (!GetWindowRect(f, out w) || !GetMonitorInfo(MonitorFromWindow(f, 2), ref m)) return "";
@@ -398,7 +398,12 @@ public static class Bar {
   public const int W = 640;
   static volatile bool light;   // the colours: each one for dark, and for light
   public static void Theme(bool l) { light = l; }
-  static Color Tone(int dark, int bright) { return Color.FromArgb(unchecked((int)0xFF000000) | (light ? bright : dark)); }
+  // A theme brings its own colours, each in the place of one of the app's: background, edge, sound bars, letters, two quiet ones, line, answer, icons, bright, the box with and without the keyboard and its edge, selected, cursor, two for hints, the sign on the round button, and that button at rest. The last one is what the background fades into.
+  static readonly int[] places = { 0x2C1C42, 0x6D5489, 0xCDA3F5, 0xFFFFFF, 0xD2C2E2, 0xC6B5D8, 0x573F72, 0xEBE0F0, 0xD8C9E6, 0xC79BFF, 0x3A2459, 0x2A1A3F, 0x5F4879, 0x76589A, 0xEBD9FF, 0xBBA8CF, 0x9C86B4, 0x24143A, 0x8D6FB5 };
+  static volatile int[] paint;
+  public static void Paint(string[] hex) { int[] p = null; if (hex != null && hex.Length == places.Length + 1) { p = new int[hex.Length]; for (int i = 0; i < p.Length; i++) if (!int.TryParse(hex[i], System.Globalization.NumberStyles.HexNumber, null, out p[i])) return; } paint = p; }
+  static Color Tone(int dark, int bright) { int[] p = paint; int c = light ? bright : dark, i = p == null ? -1 : Array.IndexOf(places, dark); return Color.FromArgb(unchecked((int)0xFF000000) | (i < 0 ? c : p[i])); }
+  static Color Low() { int[] p = paint; return p == null ? Tone(0x2C1C42, 0xFDFAFE) : Color.FromArgb(unchecked((int)0xFF000000) | p[places.Length]); }
   public static void Look(float solid, float size) { lock (gate) { see = Math.Max(.15f, Math.Min(1, solid)); big = Math.Max(.6f, Math.Min(2, size)); } }
   public static void Spot(bool set, int x, int y, bool top) { lock (gate) { placedByHand = set; spotX = x; spotY = y; fromTop = top; } }
   public static string TakeMove() { lock (gate) { string m = moved; moved = ""; return m; } }
@@ -559,7 +564,7 @@ public static class Bar {
       Bitmap bmp = new Bitmap((int)Math.Ceiling(w), (int)Math.Ceiling(h), PixelFormat.Format32bppPArgb);
       using (Graphics g = Graphics.FromImage(bmp)) {
         g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAlias; g.Clear(Color.Transparent);
-        using (GraphicsPath p = Round(new RectangleF(.5f * k, .5f * k, w - 1 * k, h - 1 * k), 28 * k)) using (SolidBrush back = new SolidBrush(Color.FromArgb((int)(255 * see), Tone(0x2C1C42, 0xFDFAFE)))) using (Pen edge = new Pen(Tone(0x6D5489, 0xCDBBD5), k)) { g.FillPath(back, p); g.DrawPath(edge, p); }
+        using (GraphicsPath p = Round(new RectangleF(.5f * k, .5f * k, w - 1 * k, h - 1 * k), 28 * k)) using (LinearGradientBrush back = new LinearGradientBrush(new RectangleF(0, -1, w, h + 2), Color.FromArgb((int)(255 * see), Tone(0x2C1C42, 0xFDFAFE)), Color.FromArgb((int)(255 * see), Low()), 90f)) using (Pen edge = new Pen(Tone(0x6D5489, 0xCDBBD5), k)) { g.FillPath(back, p); g.DrawPath(edge, p); }
         // three sound bars: they follow your voice while it listens and Claude's voice while it answers, and ripple while Claude thinks
         if (v.Box && v.Top && !alone) g.TranslateTransform(0, field - 8 * k);
         Color rose = Tone(0xCDA3F5, 0x7A3FA8); bool still = Typing(state) || state == "note" || state == "over" || state == "place";
@@ -1551,6 +1556,7 @@ function Obey($line) {
     'ears' { $script:ears = $a[1] -eq 'on' }
     'idle' { $script:typeWait = $(if ([float]$a[1] -le 0) { 0 } else { [Math]::Max(3000, [Math]::Min(600000, [int]([float]$a[1] * 1000))) }) }
     'startup' { Startup-Set $a[1] }
+    'paint' { [Bar]::Paint($(if ($a.Count -eq 21) { [string[]]$a[1..20] } else { $null })) }
     'look' { [Bar]::Theme($a.Count -gt 3 -and $a[3] -eq 'light'); [Bar]::Look([float]$a[1], [float]$a[2]) }
     'spot' { if ($a[1] -eq 'none') { [Bar]::Spot($false, 0, 0, $false) } else { [Bar]::Spot($true, [int]$a[1], [int]$a[2], $a[3] -eq '1') } }
     'place' { if (-not $script:talk) { $script:lone = 0; [Bar]::Show(); [Bar]::State('place') } }

@@ -6,7 +6,7 @@ def T(name, sort, about, colours, sign, tex, scene, light=0): S[name] = dict(set
 ell = lambda x, y, a, b, w, h, a0, a1, t: turn(poly(*[z for i in range(25) for z in (x + a * math.cos(math.radians(a0 + (a1 - a0) * i / 24)), y + b * math.sin(math.radians(a0 + (a1 - a0) * i / 24)))], *[z for i in range(24, -1, -1) for z in (x + (a - w) * math.cos(math.radians(a0 + (a1 - a0) * i / 24)), y + (b - h) * math.sin(math.radians(a0 + (a1 - a0) * i / 24)))]), t, x, y)
 
 # ---- battle
-T('Paper Ronin', 'Battle', 'Ink, rice paper and one red stroke', 'f6f0e2 e6dbc3 2b2420 b5302a 4a3d34 8a7a66', [(1, circle(50, 38, 27)), (2, path('M2 66 Q30 50 46 26 Q50 21 54 26 Q70 50 98 66 Q50 84 2 66Z')), (0, both(line(2.2, 50, 28, 26, 66) + line(2.2, 50, 28, 42, 72))), (2, both(line(4, 24, 74, 44, 92)))], 'fibre',
+T('Paper Ronin', 'Battle', 'Ink, rice paper and a red sun', 'f6f0e2 e6dbc3 2b2420 b5302a 4a3d34 8a7a66', [(1, circle(50, 38, 27)), (2, path('M2 66 Q30 50 46 26 Q50 21 54 26 Q70 50 98 66 Q50 84 2 66Z')), (0, both(line(2.2, 50, 28, 26, 66) + line(2.2, 50, 28, 42, 72))), (2, both(line(4, 24, 74, 44, 92)))], 'fibre',
   'wave n=3 m=6 l=95 v=.25 t=1.2 a=.2 c=2 y=.55 g=6; fall s=paper n=9 z=3-6 v=14,4 w=4 h=.15 r=.5 f=1 a=.5 c=2; sweep p=6 d=.9 w=20 a=.2 c=1 k=.6', 1)
 T('Crimson Dojo', 'Battle', 'Red lacquer and golden dust', '74161f 2a070d fff1e0 ffbe57 ff7a68 ffe6b0', [(1, path('M8 24 Q50 12 92 24 L89 35 Q50 24 11 35Z') + rect(27, 32, 10, 58, 2) + rect(63, 32, 10, 58, 2)), (2, rect(18, 44, 64, 8, 2))], 'planks',
   'fog n=4 z=26-46 v=5 a=.2 c=2; twinkle s=dot n=24 z=.7-1.7 p=5 w=9 a=.8 c=13; sweep p=5.5 d=.55 w=9 a=.5 c=3 k=1.2')

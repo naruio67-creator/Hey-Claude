@@ -610,29 +610,6 @@ namespace ClaudeMeter
             return scene;
         }
 
-        // A theme's own plate in the theme window, in layers so that it can move. w and h are pixels.
-        public static Scene BuildCard(int w, int h, float s, bool chosen)
-        {
-            bool clean = Theme.Now.Clean;
-            float wide = w / s, high = h / s;
-            grid = s;
-            Scene scene = Layers("card", w, h, s, 0, new RectangleF(Snap(5), Snap(5), Snap(wide - 10), Snap(high - 10)), new PointF(42, high / 2), clean ? 25 : 31, null, null, 2);
-            scene.Left = 0.66;
-            Sheet words = Sheet.Get(w, h);
-            using (var g = Graphics.FromImage(words.Face))
-            using (var name = Fonts.Make(Fonts.Gothic, Snap(clean ? 16 : 14.5f)))
-            using (var about = Fonts.Make(Fonts.Quiet, Snap(clean ? 13 : 11)))
-            {
-                Lettering(g, s);
-                Write(g, Theme.Now.Name, name, BrassLight, 82, high / 2 - 10, false);
-                Write(g, Theme.Now.About, about, clean ? Faded : Parchment, 82, high / 2 + 10, false);
-                if (chosen) Tick(g, wide - 26, high / 2, 7);
-            }
-            Finish(scene, words);
-            grid = 0;
-            return scene;
-        }
-
         // A window of the clean theme: one colour, a thin edge and its title.
         public static void Window(Graphics g, float w, float h, string title)
         {

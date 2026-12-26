@@ -5,13 +5,13 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 // ---- what the person chose, kept on this PC ----
 const KEY = 'hey-claude';
 let kept = {}; try { kept = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
-const set = Object.assign({ on: false, quiet: true, fresh: true, chime: true, mic: '', ease: 5, only: false, print: null, show: 'bar', type: false, tray: true, pad: 700, solid: 70, size: 100, spot: '', chat: '', hang: 6, idle: 15, keys: true, theme: 'dark', simple: true, waves: 'both' }, kept);
-const paintRows = () => { root.classList.toggle('simple', set.simple); $('lookNow').textContent = { dark: 'Dark', light: 'Light' }[set.theme] || 'Same as Windows'; $('chatsNow').textContent = set.fresh ? 'New each time' : 'Same chat'; $('voiceNow').textContent = set.only ? 'Only me' : 'Anyone'; };   // three tabs or five, and what each row in Settings is now
+const set = Object.assign({ on: false, quiet: true, fresh: true, chime: true, mic: '', ease: 5, only: false, print: null, show: 'bar', type: false, tray: true, pad: 700, solid: 70, size: 100, spot: '', chat: '', hang: 6, idle: 15, keys: true, theme: 'dark', simple: true, waves: 'both', wear: undefined, move: true, turn: 0, turnAt: 0 }, kept);
+const paintRows = () => { root.classList.toggle('simple', set.simple); $('lookNow').textContent = set.wear || { dark: 'Dark', light: 'Light' }[set.theme] || 'Same as Windows'; $('chatsNow').textContent = set.fresh ? 'New each time' : 'Same chat'; $('voiceNow').textContent = set.only ? 'Only me' : 'Anyone'; };   // three tabs or five, and what each row in Settings is now
 const keep = () => { paintRows(); try { localStorage.setItem(KEY, JSON.stringify(set)); } catch {} };
 paintRows();
 
 // ---- dark, light, or whatever Windows uses ----
-const windowsLight = matchMedia('(prefers-color-scheme:light)'), isLight = () => set.theme === 'light' || set.theme === 'auto' && windowsLight.matches;
+const windowsLight = matchMedia('(prefers-color-scheme:light)'), worn = () => set.wear ? window.THEMES.find(t => t.n === set.wear) : null, isLight = () => worn() ? !!worn().l : set.theme === 'light' || set.theme === 'auto' && windowsLight.matches;
 const paintTheme = () => { root.dataset.theme = isLight() ? 'light' : 'dark'; for (const r of document.getElementsByName('theme')) r.checked = r.value === set.theme; };
 paintTheme();
 
@@ -32,15 +32,21 @@ const lean = v => { past.unshift(v); past.pop(); if (calm.matches) return; lette
 
 // ---- screens ----
 const above = p => !set.simple && /^(popup|voice)$/.test(p.id) ? '' : p.dataset.up || '', shown = () => document.querySelector('.screen[data-on]');   // the page it belongs to; Pop-up and Voice belong to none when they have their own tabs
+const wide = matchMedia('(min-width:1180px) and (min-height:600px)');   // a big window: there the list of Settings stays beside the page that is open
 const go = to => {
-  const page = $(to), was = shown(); let tab = page; while (above(tab)) tab = $(above(tab));
-  for (const s of document.querySelectorAll('.screen')) { s.hidden = s !== page; s.toggleAttribute('data-on', s === page); }
+  const page = $(wide.matches && to === 'more' ? 'look' : to), was = shown(); let tab = page, row = ''; while (above(tab)) { row = tab.id; tab = $(above(tab)); }
+  const two = wide.matches && tab.id === 'more'; $('screens').classList.toggle('two', two);
+  for (const s of document.querySelectorAll('.screen')) { s.hidden = s !== page && !(two && s === tab); s.toggleAttribute('data-on', s === page); }
+  for (const b of $('more').querySelectorAll('[data-to]')) two && b.dataset.to === row ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   for (const b of $('nav').children) b.dataset.to === tab.id ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   $('screens').scrollTop = 0;
+  if (page === was) return;
   if (above(page) === was.id) page.querySelector('.back').focus(); else if (above(was) === to) page.querySelector('[data-to=' + was.id + ']').focus();   // going in: the back arrow; coming back: the row you came from
 };
 $('app').onclick = e => { const b = e.target.closest('[data-to]'); if (b) go(b.dataset.to); };
-addEventListener('keydown', e => { const up = above(shown()); if (e.key === 'Escape' && up) go(up); });
+wide.onchange = () => go(shown().id);
+addEventListener('keydown', e => { const up = above(shown()); if (e.key === 'F11') { e.preventDefault(); window.hey?.call('full'); } else if (e.key === 'Escape') { if (up && !(wide.matches && up === 'more')) go(up); else if (root.classList.contains('full')) window.hey?.call('full', false); } });
+$('full').onclick = () => window.hey?.call('full'); window.hey?.on('full', on => { root.classList.toggle('full', on); $('fullText').textContent = on ? 'Leave full screen' : 'Full screen'; });
 const fill = e => e.style.setProperty('--at', (e.value - e.min) / (e.max - e.min) * 100 + '%');
 const clock = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
@@ -72,7 +78,7 @@ const addAnswer = text => {
   recent = recent.slice(0, 8); keepRecent(); paintRecent();
 };
 const paintRecent = () => {
-  $('none').hidden = !!recent.length; $('forget').hidden = !recent.length; const box = $('answers'); box.textContent = '';
+  $('none').hidden = $('homeNone').hidden = !!recent.length; $('forget').hidden = !recent.length; const box = $('answers'), few = $('homeAnswers'); box.textContent = few.textContent = '';
   recent.forEach(r => {
     const li = document.createElement('li'), q = document.createElement('p'), t = document.createElement('p'), d = document.createElement('div'), when = document.createElement('time');
     q.className = 'q'; q.textContent = r.q; t.className = 'a'; t.textContent = r.a; const day = new Date(r.t); when.dateTime = day.toISOString();
@@ -82,6 +88,7 @@ const paintRecent = () => {
     b('Copy', async e => { try { await navigator.clipboard.writeText(r.a); e.textContent = 'Copied'; } catch { e.textContent = 'Could not copy'; } setTimeout(() => { e.textContent = 'Copy'; }, 2000); });
     if (r.u) b('Open in Claude', () => order('open ' + r.u).catch(x => note(x.message)));
     d.append(when); li.append(q, t, d); box.append(li);
+    if (few.childElementCount < 4) { const m = document.createElement('button'), mq = document.createElement('b'), ma = document.createElement('span'), mw = document.createElement('small'); m.className = 'mini'; m.dataset.to = 'recent'; mq.textContent = r.q; ma.textContent = r.a; mw.textContent = when.textContent; m.append(mq, ma, mw); few.append(m); }   // the newest ones, beside the button on Home when the window is big
   });
 };
 $('forget').onclick = () => { recent = []; keepRecent(); paintRecent(); };
@@ -141,9 +148,9 @@ const answer = (tag, text, ready) => {
   if (tag === 'title') { set.chatName = text.slice(0, 200); keep(); return; }
   if (tag === 'talk') { addAnswer(text); return; }
   if (tag === 'cl') { const v = Math.min(1, parseFloat(text) * 2.2 || 0); window.waves?.claude(v); if (talking === 'voice') window.meter?.wave(v, true); return; }   // how loud Claude is right now, for the waves
-  if (tag === 'covered') { window.waves?.covered(/yes/.test(text)); return; }   // another window lies right over this one
+  if (tag === 'covered') { window.waves?.covered(/yes/.test(text)); window.wear?.covered(/yes/.test(text)); return; }   // another window lies right over this one
   if (!/^(go|said|turn)$/.test(tag)) note(tag + (text ? ': ' + text : ''));
-  if (tag === 'ready') { sinceSignIn = parseInt(text, 10); ready.ok(); order('tray ' + (set.tray ? 'on' : 'off')).catch(() => {}); tell(look()); tell('hang ' + set.hang); tell('idle ' + set.idle); tellOwn(); tellSeen(); window.meter?.ready(); if (ears) tell('ears on'); for (const u of new Set(recent.map(r => r.u))) if (u) tell('knows ' + u); tell('spot ' + (set.spot || 'none')); if (set.chat) tell('chat ' + set.chat + (/^[\x20-\x7e]+$/.test(set.chatName || '') ? ' ' + set.chatName : '')); return; }
+  if (tag === 'ready') { sinceSignIn = parseInt(text, 10); ready.ok(); order('tray ' + (set.tray ? 'on' : 'off')).catch(() => {}); tell(look()); if (window.wear) tell(window.wear.popup()); tell('hang ' + set.hang); tell('idle ' + set.idle); tellOwn(); tellSeen(); window.meter?.ready(); if (ears) tell('ears on'); for (const u of new Set(recent.map(r => r.u))) if (u) tell('knows ' + u); tell('spot ' + (set.spot || 'none')); if (set.chat) tell('chat ' + set.chat + (/^[\x20-\x7e]+$/.test(set.chatName || '') ? ' ' + set.chatName : '')); return; }
   if (tag === 'moved') { set.spot = text; keep(); return; }
   if (tag === 'left') { window.meter?.asked(text); return; }   // "how much do I have left?": answered here, Claude is not used for it
   if (tag === 'said' || tag === 'passed') { write(false); return; }
@@ -203,7 +210,7 @@ const watchOut = () => { clearTimeout(outTimer); if (outUntil()) outTimer = setT
 const usedUp = ms => {
   if (ms ? Math.abs((set.out || 0) - ms) < 20000 : !set.out || set.outBy !== 'meter') return; set.out = ms; set.outBy = ms ? 'meter' : ''; keep(); note(ms ? 'the meter says Claude is used up until ' + outTime() : 'the meter says Claude is there again'); settle(); watchOut();
 };
-window.heyApp = { set, note, error, trouble, go, tell, keep, usedUp, talking: () => talking || early || busyAt > 0 };
+window.heyApp = { set, note, error, trouble, go, tell, keep, usedUp, theme: () => { paintTheme(); tell(look()); window.wear?.put(); }, talking: () => talking || early || busyAt > 0 };
 
 const wake = async (byVoice, score, same, by) => {
   if (byVoice && outUntil() && !talking) { note('heard the phrase, but Claude is used up until ' + outTime()); $('last').textContent = 'Heard you at ' + clock() + ', but Claude is used up until ' + outTime() + '.'; if (window.meter?.on()) { woke = by || ''; write(true, true); early = true; openEars(); tell('only ' + set.show); } return; }   // one question still works then: how much is left
@@ -450,8 +457,8 @@ const paintShow = () => {
 for (const r of document.getElementsByName('show')) r.onchange = () => { set.show = r.value; keep(); paintShow(); };
 for (const r of document.getElementsByName('how')) r.onchange = () => { set.type = r.value === 'type'; keep(); paintShow(); };
 for (const r of document.getElementsByName('waves')) { r.checked = r.value === set.waves; r.onchange = () => { set.waves = r.value; keep(); window.waves?.style(set.waves); }; } window.waves?.style(set.waves);
-for (const r of document.getElementsByName('theme')) r.onchange = () => { set.theme = r.value; keep(); desk?.theme?.(set.theme); paintTheme(); tell(look()); };
-windowsLight.onchange = () => { paintTheme(); tell(look()); };
+for (const r of document.getElementsByName('theme')) r.onchange = () => { set.theme = r.value; keep(); window.heyApp.theme(); };
+windowsLight.onchange = () => window.heyApp.theme();
 const paintBar = () => { $('bar').style.setProperty('--see', set.solid / 100); $('bar').style.setProperty('--big', Math.min(1.3, set.size / 100)); };
 for (const id of ['quiet', 'fresh', 'chime', 'tray', 'simple']) { $(id).checked = set[id]; $(id).onchange = e => { set[id] = e.target.checked; keep(); if (id === 'quiet') window.meter?.quiet(); if (id === 'chime' && set.chime) chime(); if (id === 'tray') order('tray ' + (set.tray ? 'on' : 'off')).catch(x => note(x.message)); }; }
 for (const id of ['solid', 'size']) { $(id).value = set[id]; fill($(id)); $(id).oninput = e => { set[id] = +e.target.value; keep(); fill(e.target); paintBar(); order(look()).catch(x => note(x.message)); if (!talking) order('place').catch(() => {}); }; }

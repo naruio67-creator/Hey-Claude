@@ -11,7 +11,7 @@ const spawn = () => {
   return { pid: Promise.resolve(id), stdout: { on: (e, f) => h.out.push(f) }, stderr: { on: (e, f) => h.err.push(f) }, stdin: { write, end: () => hey.call('helper-stop', id) }, on: (e, f) => { h[e]?.push(f); }, kill: () => hey.call('helper-stop', id) };
 };
 const desktop = {
-  standalone: true, theme: t => hey.call('theme', t), life: () => hey.call('life'), fs: {}, install: { state: async () => 'installed' }, os: { platform: async () => 'win32' }, app: { dock: { setIcon: async () => ({}) } },
+  standalone: true, life: () => hey.call('life'), fs: {}, install: { state: async () => 'installed' }, os: { platform: async () => 'win32' }, app: { dock: { setIcon: async () => ({}) } },
   window: { setOptions: async () => ({ reloading: false }), place: async () => ({}), show: () => hey.call('show'), hide: () => hey.call('hide') },
   permissions: { state: async k => k ? all[k] : { ...all }, request: async () => ({ ...all }), manage: () => hey.call('mic-settings') },
   tray: { set: o => hey.call('tray', { icon: o.icon, tip: o.toolTip }) },
