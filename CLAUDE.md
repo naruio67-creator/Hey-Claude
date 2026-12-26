@@ -18,9 +18,11 @@ Say "Hey Claude" and talk or type to Claude from anywhere on the PC, and see how
 12. As easy as a phone, in dark and light. Purple, few things on each screen, short plain words. Show the owner a picture before changing the look.
 13. An update goes out only after the owner says OK.
 14. The meter is a part of this app, not a second one: one icon by the clock, one update, one start with Windows. It is off until the person switches it on, because it needs Claude Code, signed in.
-15. The purple theme comes first. The 22 others stay, all of them. They are fan tributes: work on light, movement and sharpness is welcome, but the emblems stay as they are and never move closer to the real ones.
+15. The purple theme comes first. All others stay: 50 made up for this app, and 22 older fan tributes. For those 22, work on light, movement and sharpness is welcome, but their emblems stay as they are, never move closer to the real ones, and are drawn nowhere but in the meter. New themes are always invented: no name, sign or character out of a real show, film or game.
 16. "Hey Claude, how much do I have left?" is answered by the app itself, without Claude, also while the plan is used up. In the middle of a talk only a sentence that names Claude's usage counts, because there "how much do I have left?" can be about anything.
 17. While he types in the pop-up he can always type on, also during an answer. Sending cuts the answer off.
+18. One theme for everything: a click dresses the window, the pop-up and the meter at once. Words come first: whatever moves stays behind them and faint.
+19. A big window shows more, not the same thing larger: button in the middle, meter and last answers beside it, Settings with its list next to the page.
 
 ## How it is put together
 
@@ -32,6 +34,9 @@ Say "Hey Claude" and talk or type to Claude from anywhere on the PC, and see how
 | `app/web/` | The page: listening (`engine.js`, on the PC itself), the screens (`index.html`, `app.js`), `desk.js` (what the page may ask of Windows), `update.js` |
 | `app/web/ears.js` | The careful ears: a small speech model that writes down properly what was said before Claude could hear, or what Claude missed. Loaded at the wake, closed after ten minutes without a talk |
 | `app/web/waves.js` | The sound waves on Home: rings around the big button and strands that run through it (Settings, Look: Around, Across, Both, Off). Draws only while the window is open, and only as often as it must |
+| `app/web/themes.js`, `meter/ThemesNew.cs` | Every theme: colours, sign, walls and one line that says how it moves. Both are written by `python3 themes/make.py` out of `themes/new.py`; never change them by hand. It also checks that words can be read on every theme |
+| `app/web/scene.js` | Draws walls, sign and movement in the window. `meter/Scenes.cs` does the same with the same lines in the meter, `Bar.Moving` in the helper does a few of them in the pop-up |
+| `app/web/wear.js` | Puts a theme on: the page's colours, the moving background, the pop-up (orders `paint` and `drift`), the meter (`theme`). The Themes page, and a new theme every few hours |
 | `app/meter.js`, `app/meter/HeyClaudeMeter.exe` | The meter, a small program of its own. `meter.js` starts it with `--host`, sends it orders as single lines and gets lines back (`usage`, `look`, `low`, `spoke`, `open`). It ends when Hey Claude ends |
 | `app/web/meter.js` | The Meter page, the line on Home, the words for the answer, spoken warnings, and quiet until the exact reset |
 | `meter/` | The source of the meter (C# 7, .NET Framework 4.8, drawn with GDI+). `Host.cs`: its life inside this app. `Meter.cs`: reading the numbers, warnings, settings, windows. `Painter.cs`, `Motion.cs`, `Sheet.cs`, `Themes*.cs`: how it looks and moves. `sh meter/build.sh <folder> [test]` builds it with mono's `mcs`; copy the .exe to `app/meter/` |
@@ -44,7 +49,8 @@ Things that are easy to get wrong:
 - Electron hides a window without giving the front to another one, so a hidden window can still be the "front" window. Never bring back a window without checking that it is really shown (`Hc.Shown`, `Hc.Back`).
 - A link from outside (`claude://`) pulls Claude to the front. Press the chat in Claude's sidebar first, and use a link only when that fails.
 - While the helper works Claude's window, that window is see-through and lies on top of everything. It must not be covered: a covered Chromium window stops updating, and the helper then never sees that voice mode started or that an answer came.
-- Pressing a button or filling a box through UI Automation brings Claude's window to the front for about 0.1 seconds. `Hold-Back` gives the front back.
+- Pressing a button or filling a box through UI Automation gives Claude's window the keyboard, for 2 to 100 ms. Letters typed in that moment are lost. The older accessibility (`IAccessible`, class `Quiet`) does not, so `Press` and `Fill-Box` try it first, look whether it worked, and only then go the usual way. The button is found by its place on the screen and checked by its name.
+- If Claude's microphone ever wants its window in front, voice mode started quietly would wait for ever. `Start-Voice` gives it the front once after two seconds and remembers (`$needFront`).
 - A PowerShell function sees the variables of whoever called it. A helper function such as `Now` must read `$script:` names that nobody else uses.
 - Claude's microphone button shows right after the press, but Claude hears nothing until its Stop button and "Listening" are there, 0.3 to 3 seconds later. Never say "ok" (the go-ahead chime) before that. If someone is talking already at that moment, Claude's microphone is switched off until the sentence is over, and the app types the whole sentence (`Pass-On`).
 - Two chimes: a soft low one when "Hey Claude" was heard, the bright rising one when Claude can hear you. Each is written in the report. A new `AudioContext` for each chime, because an old one can go silent when another program opens the microphone.
@@ -52,6 +58,8 @@ Things that are easy to get wrong:
 - The meter reads the numbers by asking Claude Code (`claude -p /usage`), which is signed in already. This app never sees a password or a token.
 - The meter keeps its settings in `%APPDATA%\ClaudeMeter`, where the separate Claude Meter had them. That is why everything is still there after moving in. Its .exe has another name than the old one, so that the old one can be told apart and closed.
 - `GetAsyncKeyState` makes virus scanners nervous. Do not use it.
+- The window leads and the meter follows with the theme. Only once, right after the update, the window takes over what the meter had (`wear.meter`).
+- A page in full screen covers the whole screen like a game does. Both checks for "something fills the screen" leave this app's own window out.
 - The page may not reach the internet at all. Keep it that way.
 - No personal details, email addresses or voice samples in this project. It is public.
 

@@ -3,7 +3,7 @@
 const { app, BrowserWindow, Tray, nativeImage, session } = require('electron'); const fs = require('fs'), path = require('path'), http = require('http');
 const OUT = process.env.LAB_OUT || path.join(require('os').tmpdir(), 'lab'); const log = t => { try { fs.appendFileSync(path.join(OUT, 'stand-in.log'), Date.now() + ' ' + t + '\n'); } catch {} };
 process.on('uncaughtException', e => log('ERR ' + e.stack));
-app.commandLine.appendSwitch('force-renderer-accessibility'); app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND'); app.disableHardwareAcceleration();
+app.commandLine.appendSwitch('force-renderer-accessibility'); app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND'); app.commandLine.appendSwitch('use-fake-device-for-media-stream'); app.disableHardwareAcceleration();
 const KEEP = !!process.env.LAB_KEEP; if (KEEP) { app.commandLine.appendSwitch('disable-backgrounding-occluded-windows'); app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion'); }   // goes on drawing when another window covers it
 const link = argv => argv.map(String).find(a => a.startsWith('claude://'));
 if (!app.requestSingleInstanceLock()) app.quit(); else {
