@@ -1,0 +1,30 @@
+# Press "Run workflow" and the newest version goes on the release page: its full text from docs/releases, and the setup file, which is installed and tried first by "Make the setup file".
+name: Put out the release
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env: { GH_TOKEN: '${{ github.token }}', R: '${{ github.repository }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Get the setup file that was tried out
+        run: |
+          V=$(node -p "require('./app/package.json').version"); echo "V=$V" >> $GITHUB_ENV; [ -s "docs/releases/v$V.md" ] || { echo "there is no text for $V"; exit 1; }
+          WANT=$(git log -1 --format=%H -- app build .github/workflows/setup-file.yml)
+          for i in $(seq 70); do
+            L=$(gh run list -R $R -w setup-file.yml -b main -L 15 --json databaseId,headSha,status,conclusion --jq '.[]|"\(.databaseId) \(.headSha) \(.status) \(.conclusion)"')
+            ID=$(echo "$L" | while read -r id sha st end; do if git cat-file -e $sha 2>/dev/null && git diff --quiet $sha HEAD -- app build; then echo "$id $st $end"; break; fi; done)
+            case "$ID" in *" completed success") break;; *" completed "*) echo "the setup file did not pass its test: $ID"; exit 1;; esac; echo "waiting for the setup file of $V ($ID)"; sleep 20
+          done
+          gh run download ${ID%% *} -R $R -n Hey-Claude-Setup -D setup; ls -l setup; cp "setup/Hey Claude Setup.exe" Hey.Claude.Setup.exe; [ $(stat -c %s Hey.Claude.Setup.exe) -gt 100000000 ]
+      - name: Put it on the release page
+        run: |
+          if gh release view "v$V" -R $R > /dev/null 2>&1; then gh release edit "v$V" -R $R --title "Hey Claude $V" --notes-file "docs/releases/v$V.md" --latest; gh release upload "v$V" -R $R Hey.Claude.Setup.exe --clobber
+          else gh release create "v$V" -R $R --target "$GITHUB_SHA" --title "Hey Claude $V" --notes-file "docs/releases/v$V.md" --latest Hey.Claude.Setup.exe; fi
+          gh release view "v$V" -R $R --json url,assets --jq '.url, .assets[].name'
