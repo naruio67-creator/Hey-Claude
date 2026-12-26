@@ -965,6 +965,7 @@ function Give-Front($s, $to) {
 function Let-Go($h) { if ($script:stage) { return }; if ($script:wasAway -and $h) { $f = [Hc]::Foreground(); [Hc]::PutAway($h); if ($f -eq $h) { [void][Hc]::Back([IntPtr]::Zero, $h) } }; $script:wasAway = $false; Uncover-All }   # it was made see-through before it came up, but nothing is going to be done with it
 function Uncover-All { foreach ($o in [Hc]::Windows()) { if ([Hc]::Veiled($o.Handle)) { [Hc]::Unveil($o.Handle, [IntPtr]::Zero); Say 'note' 'put a hidden Claude window back' } } }
 # Claude came to the front: by itself just after something was done to it, or because the person wants to see it?
+function T9($x) { [IO.File]::AppendAllText([IO.Path]::GetTempPath() + 'lab-steps.txt', ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()).ToString() + ' ' + $x + "`n") }
 function Mind-Front($since) {
   [Hc]::Watch()
   $s = $script:stage; if (-not $s) { return }; $f = [Hc]::Foreground(); $n = Now
@@ -973,12 +974,12 @@ function Mind-Front($since) {
     if ([Hc]::Iconic($s.h)) { $s.keep = $false; $s.iconic = $true; Say 'note' 'you minimized Claude, it goes on out of sight'; if ([Hc]::Veil($s.h)) { [Hc]::Unseen($s.h) }; return }
     if ($f -ne $s.h) { $s.held = $false } elseif (-not $s.held) { if ($n - $since -gt 1200 -and [Hc]::Idle() -lt 1200 -and ([Hc]::Over($s.h) -or [Hc]::ByHand())) { $s.held = $true; $s.front = $true; $s.home = ''; $s.draft = '' } else { Hold-Back } }
     # another window lies right over it now: Claude's page would stand still, and the answer with it. So it goes on see-through, until what covers it changes
-    if ($f -ne $s.h -and $n - [double]$s.looked -gt 500) { $s.looked = $n; if ([Hc]::InView($s.h) -gt 0) { $s.under = 0 } elseif (++$s.under -ge 2) { $s.under = 0; $s.over = [Hc]::AllAbove($s.h); $s.above = [Hc]::Above($s.h); [Hc]::Easy = 0x4000; if ($s.over.Count -and [Hc]::Veil($s.h)) { $s.keep = $false; $s.sunk = [Hc]::Cover($s.h) } } }
+    if ($f -ne $s.h -and $n - [double]$s.looked -gt 500) { $s.looked = $n; if ([Hc]::InView($s.h) -gt 0) { $s.under = 0 } elseif (++$s.under -ge 2) { $s.under = 0; $s.over = [Hc]::AllAbove($s.h); $s.above = [Hc]::Above($s.h); T9 ('covered, over: ' + $s.over.Count); [Hc]::Easy = 0x4000; if ($s.over.Count -and [Hc]::Veil($s.h)) { T9 'veiled'; $s.keep = $false; $s.sunk = [Hc]::Cover($s.h); T9 ('cover ' + $s.sunk.Length); $script:steps = 60 } } }
     return
   }
   if ($s.sunk -and $f -ne $s.h -and $n - [double]$s.looked -gt 500) { $s.looked = $n; if ([Hc]::Cover($s.h) -ne $s.sunk) { [Hc]::Easy = 0x4000; [Hc]::Surface($s.h, $s.over); $s.keep = $true; $s.sunk = ''; return } }
   if ([Hc]::Iconic($s.h)) { Say 'note' 'you clicked Claude on the taskbar'; Stage-Off $true; return }
-  [Hc]::Afloat($s.h)
+  if ($script:steps) { T9 'afloat' }; [Hc]::Afloat($s.h); if ($script:steps) { T9 'afloat done' }
   if ($f -ne $s.h) { $s.held = $false; return }
   if ($s.held) { return }
   # by itself, unless the mouse is on the taskbar, or it was brought up again and again
@@ -1593,7 +1594,7 @@ function Follow-Typed {
   if ($t.h -eq [IntPtr]::Zero -or -not $t.sent) { if ($script:stage) { Mind-Front $t.at }; [void](Idle-Typing $t); return }
   Mind-Front $t.sent
   if (Left-It $t) { if ((Now) - $t.left -gt 4000 -and -not [Bar]::Draft) { End-Talk 'you went to another chat in Claude' }; return }
-  try { $r = Read-Chat $t.h } catch { if (++$t.miss -gt 10 -and -not [Bar]::Draft) { End-Talk 'Claude closed' }; return }
+  if ($script:steps) { T9 'reading' }; try { $r = Read-Chat $t.h; if ($script:steps) { $script:steps--; T9 ('read ' + $r.reply.Length + ' live ' + $r.streaming) } } catch { T9 ('error ' + $_.Exception.Message); if (++$t.miss -gt 10 -and -not [Bar]::Draft) { End-Talk 'Claude closed' }; return }
   $t.miss = 0; $now = Now; if ($r.streaming) { $t.streamed = $now }
   if ($t.reply) { $r.reply = Whole-Reply $t $r }
   if ($r.ask -ne $t.ask) { $t.ask = $r.ask; if ($r.ask) { [Bar]::State('ask'); Say 'ask' '' } else { [Bar]::State($(if ($t.busy) { 'think' } else { 'done' })) }; $t.at = $now }

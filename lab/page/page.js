@@ -35,7 +35,7 @@ const draw = () => { const m = chats[st.chat] || []; $('msgs').replaceChildren(.
   if (!live) { const t = document.createElement('span'); t.textContent = '11:20 AM'; t.className = 'when'; g.append(t); g.append(b('Copy', () => {}, " "), b('Give positive feedback', () => {}, " ")); } return g; })); };
 W.id = 0; const newId = () => ('0000000' + (++W.id)).slice(-8) + '-aaaa-4bbb-8ccc-0123456789ab';
 const post = (me, t, live, how = 'typed') => { if (!st.chat) { const id = newId(); chats[id] = []; const url = () => history.replaceState({}, '', '/chat/' + id); if (opt.chatLag) setTimeout(() => { if (st.chat === id) url(); }, opt.chatLag); else url(); st.chat = id; document.title = 'Chat ' + id + ' - Claude'; side(); } const c = chats[st.chat]; c.push({ me, text: t, live }); if (me) W.landed.push({ at: Date.now(), text: t, chat: st.chat, how, voice: st.voice }); draw(); return c[c.length - 1]; };
-W.answer = q => opt.reply || (`Here is a **short** answer about ${q.slice(0, 30)}.\nIt has a second line, too.`);
+W.grew = []; W.answer = q => opt.reply || (`Here is a **short** answer about ${q.slice(0, 30)}.\nIt has a second line, too.`);
 const send = async () => { const t = text().trim(); if (!t) return; if (opt.noSend) return; if (st.voice === 'wait') { log('Enter while connecting does nothing'); return; }
   if (st.voice === 'on') { log('sent ' + t + ' (typed in voice mode)'); setBox(''); post(true, t); aloud(t, opt.voiceReply); return; }   // voice mode goes on, and the answer is spoken
   if (work[st.chat]) { log('Enter while answering does nothing'); return; }
