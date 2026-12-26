@@ -33,11 +33,15 @@ const light = () => root.dataset.theme === 'light';
 const popup = () => { // the pop-up knows its colours by their places in this line
   const t = worn(); if (!t) return 'paint none'; const v = vars(t), k = v.glass; return 'paint ' + [k, v.edge, v.acc, v.ink, v.dusk, v.dusk, mix(k, v.ink, .16), v.said, v.soft, v.acc, t.l ? '#ffffff' : mix(k, v.ink, .1), t.l ? mix(k, '#ffffff', .4) : mix(k, '#000000', .16), mix(k, v.ink, .26), v.sel, v.ink, v.dusk, mix(v.dusk, k, .2), v.deep, mix(v.acc, k, .35), mix(k, t.c[1], t.l ? .5 : .72)].map(x => x.slice(1)).join(' ');
 };
+const drift = () => { // and what moves in it: the petals, stars or rain of the theme, with their outlines
+  const t = worn(), l = t && moves() ? t.m.split(';').map(x => x.trim()).filter(x => /^(fall|rise|twinkle|streak) /.test(x)).slice(0, 3) : []; if (!l.length) return 'drift none';
+  const forms = [...new Set(l.map(x => (/ s=(\w+)/.exec(x) || [])[1]).filter(s => window.SHAPES[s]))]; return 'drift ' + t.c.slice(2).map(c => c.slice(1)).join() + ' ' + l.join(';') + (forms.length ? ' # ' + forms.map(s => s + ':' + window.SHAPES[s].find(p => !p[0])[1].replace(/ /g, '_')).join(' ') : '');
+};
 const meterName = () => set.wear || (light() ? OWN + ' Light' : OWN), tellMeter = () => { if (window.meter?.on()) hey.call('meter-tell', 'theme ' + meterName()); };
 const put = () => {
   const t = worn(), v = t && vars(t); for (const k of window.THEME_VARS) v ? root.style.setProperty('--' + k, k === 'glass' ? hex(v[k]).join(' ') : v[k]) : root.style.removeProperty('--' + k);
   if (t) { root.style.setProperty('--top', t.c[0]); root.style.setProperty('--low', t.c[1]); } root.toggleAttribute('data-worn', !!t); root.dataset.wear = t ? t.n : ''; $('themeNow').textContent = $('mTheme').textContent = t ? t.n : OWN; $('plain').hidden = !!t;
-  hey.call('theme', set.theme, v ? v.ground : '', t ? !!t.l : null); hc.tell(popup()); tellMeter(); build(); go(); mark();
+  hey.call('theme', set.theme, v ? v.ground : '', t ? !!t.l : null); hc.tell(popup()); hc.tell(drift()); tellMeter(); build(); go(); mark();
 };
 const wear = name => { set.wear = all.some(t => t.n === name) ? name : ''; hc.keep(); hc.theme(); };
 
@@ -64,15 +68,15 @@ $('lucky').onclick = () => { const rest = [...cards].filter(([b, { t }]) => !b.h
 // ---- a new one every few hours ----
 const next = () => { if (!set.turn) return; if (!set.turnAt) { set.turnAt = Date.now(); hc.keep(); } if (Date.now() - set.turnAt < set.turn * 36e5) return; set.turnAt = Date.now(); const i = all.findIndex(t => t.n === set.wear); wear(all[(i + 1 + Math.floor(Math.random() * (all.length - 1))) % all.length].n); };
 const TURNS = [1, 3, 6, 12, 24]; $('turn').value = String(set.turn || 0); $('turn').onchange = e => { set.turn = +e.target.value; set.turnAt = Date.now(); hc.keep(); }; setInterval(next, 60000);
-$('moving').checked = set.move !== false; $('moving').onchange = e => { set.move = e.target.checked; hc.keep(); hey.call('meter-tell', 'animate ' + (set.move ? 'on' : 'off')); go(); };
+$('moving').checked = set.move !== false; $('moving').onchange = e => { set.move = e.target.checked; hc.keep(); hey.call('meter-tell', 'animate ' + (set.move ? 'on' : 'off')); hc.tell(drift()); go(); };
 
 let met = false;   // met: the meter has said what it wears since it was switched on
 window.wear = {
-  put, light: () => worn() ? !!worn().l : null, covered: on => { under = on; go(); }, popup, tellMeter,
+  put, light: () => worn() ? !!worn().l : null, covered: on => { under = on; go(); }, popup, orders: () => [popup(), drift()],
   // The meter says which theme it wears. The window leads and the meter follows, except once: a theme that the meter had before the two belonged together is taken over.
   meter: (name, turns, moves) => {
     if (!name) { met = false; return; } if (turns) { if (!set.turn) { set.turn = TURNS.reduce((a, b) => Math.abs(b - turns) < Math.abs(a - turns) ? b : a); set.turnAt = Date.now(); hc.keep(); $('turn').value = String(set.turn); } hey.call('meter-tell', 'turn off'); }
-    if (moves !== (set.move !== false)) { if (met || set.wear === undefined) { set.move = $('moving').checked = moves; hc.keep(); go(); } else hey.call('meter-tell', 'animate ' + (set.move === false ? 'off' : 'on')); } met = true;   // its own menu can switch the movement too
+    if (moves !== (set.move !== false)) { if (met || set.wear === undefined) { set.move = $('moving').checked = moves; hc.keep(); hc.tell(drift()); go(); } else hey.call('meter-tell', 'animate ' + (set.move === false ? 'off' : 'on')); } met = true;   // its own menu can switch the movement too
     if (set.wear === undefined) { if (!name.startsWith(OWN)) return wear(name); set.wear = ''; hc.keep(); }
     if (name !== meterName()) tellMeter();
   }

@@ -256,10 +256,11 @@ select option{background:var(--card);color:var(--ink)}
   #full{display:flex!important;margin-top:auto}
   .side{display:grid!important;gap:16px;width:100%;max-width:430px}
   #side1{justify-self:end}
-  .side .card{padding:16px 20px 18px;border:0}
-  .side h3{margin:0 0 4px;display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:17px;font-weight:600}
+  .side .card{padding:16px 20px 18px}
+  .side .card>*+*{border:0}
+  .side h3{margin:0;padding-bottom:9px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:17px;font-weight:600}
   .side .link{min-height:32px}
-  .side p:not(.limit p){color:var(--soft)}
+  .side p:not(.limit p){color:var(--soft);padding-top:11px}
   .side .limit{padding:9px 0 7px}
   .side .limit:last-child{padding-bottom:0}
   .side .limit+.limit{border-top:1px solid var(--line)}
@@ -275,6 +276,7 @@ select option{background:var(--card);color:var(--ink)}
   .mini:hover b{color:var(--acc)}
   .mini small{margin-top:3px}
   #home{--big:clamp(150px,calc(100vh - 480px),380px);--gap:clamp(20px,3.2vh,38px);max-width:1580px;grid-template-columns:minmax(0,1fr) minmax(380px,520px) minmax(0,1fr);gap:clamp(24px,3vw,72px)}
+  #home:has(.notice:not([hidden])){--big:clamp(130px,calc(100vh - 620px),300px)}
   #home:not(:has(.notice:not([hidden]))) #state{font-size:clamp(32px,4.6vh,48px)}
   #say{font-size:clamp(16px,1.9vh,19px)}
   #modes .pick label{min-height:clamp(44px,5.2vh,54px)}
