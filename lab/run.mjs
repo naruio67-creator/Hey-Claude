@@ -508,6 +508,12 @@ for (const [name, [claude, typed, how, more]] of Object.entries(LONGS)) check(`y
     const step = Math.max(1, Math.floor(G.length / 14)); return { ok: !bad.length, zero: t, from: t, note: `new text in the pop-up ${B.length} times, usually every ${gaps[gaps.length >> 1]} ms, at most ${gaps.at(-1)} ms apart\n        Claude / pop-up: ` + G.filter((x, i) => i % step === 0).map(([at, len]) => `${secs(at - G[0][0])} ${len}/${(B.filter(b => b[0] <= at).at(-1) || [0, 0])[1]}`).join(', '), saw: bad.length ? bad.join('; ') : `never more than ${secs(worst)} behind, ${total} characters` };
   } finally { if (how === 'cover') { await tool('place normal ' + NOR.join(' ')).catch(() => {}); } await barX().catch(() => {}); await shortAnswer().catch(() => {}); }
 });
+for (const [n, voice] of [['written', false], ['spoken', true]]) check(`y2 only by name: reading an answer in pieces and in one go, ${n}`, 0, async () => {
+  await scene({ claude: 'view' }); await fake(`Object.assign(opt, ${JSON.stringify({ reply: LONG, pace: 50, raf: true, voicePace: 60 })}); 1`); const out = path.join(OUT, 'long.txt'); fs.rmSync(out, { force: true });
+  const c = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.resolve('lab/long.ps1'), path.resolve('app/helper.ps1'), out], { stdio: 'ignore' }), over = new Promise(r => c.on('exit', r)); await wait(5000);
+  if (voice) { await fake(`startVoice(), 1`); await wait(2500); fake(`speak('tell me about pipes', ${JSON.stringify(LONG.replace(/\*\*/g, '').replace(/\n/g, ' '))}, '', { anyway: true })`).catch(() => {}); } else { await fake("setBox('tell me about pipes'), 1"); await wait(300); await fake("[...document.querySelectorAll('button')].find(b => /^Send/.test(b.getAttribute('aria-label') || b.textContent)).click(), 1"); }
+  await over; const G = await fake('grew'), t = fs.readFileSync(out, 'utf8').trim(); return { ok: true, note: t.split(/\r?\n/).map(l => { const m = /^(\d{13}) (.*)/.exec(l); return m ? `${(G.filter(g => g[0] <= +m[1]).at(-1) || [0, 0])[1]} there: ${m[2]}` : l; }).join('\n        '), saw: 'see the log' };
+});
 // every theme, every page: can each button, field and chosen option be told from what it lies on, and can its words be read? In 5.2 one rule made the buttons on cards vanish in all 72 themes, and no other check saw it
 const seen = async () => {
   const hc = window.heyApp, names = ['', ...window.THEMES.map(t => t.n)], out = [];

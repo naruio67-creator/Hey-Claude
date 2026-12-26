@@ -1576,7 +1576,7 @@ function Follow-Typed {
   if (Left-It $t) { if ((Now) - $t.left -gt 4000 -and -not [Bar]::Draft) { End-Talk 'you went to another chat in Claude' }; return }
   try { $r = Read-Chat $t.h } catch { if (++$t.miss -gt 10 -and -not [Bar]::Draft) { End-Talk 'Claude closed' }; return }
   $t.miss = 0; $now = Now; if ($r.streaming) { $t.streamed = $now }
-  if ($r.reply -and $r.saidKey -ne $t.oldKey) { $r.reply = Whole-Reply $t $r }
+  if ($t.reply) { $r.reply = Whole-Reply $t $r }
   if ($r.ask -ne $t.ask) { $t.ask = $r.ask; if ($r.ask) { [Bar]::State('ask'); Say 'ask' '' } else { [Bar]::State($(if ($t.busy) { 'think' } else { 'done' })) }; $t.at = $now }
   if ($t.busy -and (Mind-Limit $t $now)) { return }
   Mind-Chat $t $now
