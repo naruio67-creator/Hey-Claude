@@ -1099,6 +1099,7 @@ namespace ClaudeMeter
             moving.Tick += delegate { NextFrame(); };
             SystemEvents.SessionSwitch += Locked;
             SystemEvents.PowerModeChanged += Woke;
+            SystemEvents.DisplaySettingsChanged += OtherScreen;
         }
 
         protected override bool ShowWithoutActivation { get { return true; } }
@@ -1271,6 +1272,19 @@ namespace ClaudeMeter
         {
             if (e.Reason == SessionSwitchReason.SessionLock) locked = true;
             if (e.Reason == SessionSwitchReason.SessionUnlock) locked = false;
+        }
+
+        // Another resolution, or a screen came or went: it finds its place again, now and once more when Windows has settled.
+        void OtherScreen(object sender, EventArgs e)
+        {
+            if (!IsHandleCreated || quitting) return;
+            BeginInvoke((Action)delegate
+            {
+                Redraw();
+                var again = new System.Windows.Forms.Timer { Interval = 900 };
+                again.Tick += delegate { again.Dispose(); if (!quitting) Redraw(); };
+                again.Start();
+            });
         }
 
         void Woke(object sender, PowerModeChangedEventArgs e)
@@ -1779,6 +1793,7 @@ namespace ClaudeMeter
             if (disposing)
             {
                 SystemEvents.PowerModeChanged -= Woke;
+                SystemEvents.DisplaySettingsChanged -= OtherScreen;
                 SystemEvents.SessionSwitch -= Locked;
                 moving.Dispose(); flow.Dispose(); pane.Dispose();
                 if (scene != null) scene.Dispose();

@@ -29,7 +29,7 @@ OLD = {
   'Chaos': 'wave n=4 m=9 l=70 v=.9 t=1.4 a=.42 c=1 y=.6 g=6; rise s=spark n=20 z=.8-1.9 v=3,-13 w=4 h=.5 a=1 c=12 e=1; bolt p=5.3 a=.9 c=1',
   'Hidden Leaf': 'wave n=2 m=5 l=120 v=.6 t=1 a=.22 c=2 y=.5 g=10; fall s=leaf n=13 z=3-6 v=28,8 w=5 h=.24 r=1.1 f=1 a=.85 c=12',
   'Super Saiyan': 'rays n=10 p=30 a=.14 c=1 x=dial; rise s=spark n=30 z=.7-1.9 v=1,-28 a=1 c=12 e=1; bolt p=2.9 a=1 c=2',
-  'Straw Hat': 'fall s=cloud n=4 z=8-15 v=6,0 a=.35 c=2; fall s=bird n=4 z=3-5 v=15,-1 w=3 h=.2 a=.8 c=2; wave n=4 m=4 l=84 v=.8 t=1.4 a=.5 c=32 y=.82 g=5 b=1',
+  'Straw Hat': 'fall s=cloud n=4 z=8-15 v=6,0 a=.35 c=2; fall s=bird n=4 z=3-5 v=15,-1 w=3 h=.2 a=.8 c=2; wave n=4 m=4 l=84 v=.8 t=1.4 a=.42 c=3 y=.84 g=5 b=1',
   'Survey Corps': 'fall s=cloud n=5 z=9-17 v=7,0 a=.3 c=2; fall s=bird n=9 z=3-6 v=24,-1 w=5 h=.2 a=.9 c=2',
   'Demon Slayer': 'wave n=3 m=6 l=90 v=.8 t=1.2 a=.34 c=2 y=.5 g=6; fall s=petal n=16 z=2.6-4.6 v=10,9 w=4 h=.22 r=.7 f=1 a=.9 c=12',
   'Cursed Energy': 'fog n=5 z=26-48 v=6 a=.2 c=3; rise s=wisp n=10 z=4-8 v=4,-8 w=5 h=.25 a=.9 c=12 e=1; bolt p=5.1 a=.9 c=1',
@@ -71,8 +71,10 @@ def old():
             if ratio(arc, top) < 3: arc = need(arc, [top], 3)
             yield n[1], dict(set='Anime' if 'Anime' in f else 'Warhammer', about=n[2], c=[hx(x)[1:] for x in (top, low, ink, arc, trim, good)], sign=[], tex='', scene=OLD[n[1]], light=0)
 
-def window(c, light):
-    top, low, ink, one, two, three = c; g = mix(top, low, .35 if light else .55); edge = [top, low, g]
+# where the ring's red would only give a pale pink button, the window takes the metal's colour instead
+ACCENT = {'Imperium': 'e0b45c', 'Blood Angels': 'f3c75a', 'Dark Angels': 'e6dcb6', 'Black Templars': 'eae4d6', 'Adeptus Custodes': 'ffd564'}
+def window(c, light, accent=None):
+    top, low, ink, one, two, three = c; one = rgb(accent) if accent else one; g = mix(top, low, .35 if light else .55); edge = [top, low, g]
     if light: card, card2, line, off, sel = mix(top, WHITE, .72), mix(low, one, .07), mix(low, ink, .05), mix(low, ink, .24), mix(low, one, .2)
     else: card, card2, line, off, sel = mix(g, ink, .085), mix(g, ink, .18), mix(g, ink, .16), mix(g, ink, .28), mix(mix(g, ink, .14), one, .3)
     while not light and ratio(mix(ink, g, .16), sel) < 5: sel = mix(sel, BLACK, .04)      # a warm red with a bright accent would make a chosen field too light for its words
@@ -85,7 +87,7 @@ ORDER = 'ground card card2 line off sel ink soft dusk acc deep tabs glass edge s
 every = {**S, **dict(old())}; js = []; cs = []
 for name, t in every.items():
     c = [rgb(x) for x in t['c']]
-    try: v = window(c, t['light'])
+    try: v = window(c, t['light'], ACCENT.get(name))
     except AssertionError as e: print(name, 'cannot be read:', e); raise
     js.append(dict(n=name, s=t['set'], a=t['about'], l=t['light'], c=['#' + x for x in t['c']], v=' '.join(hx(v[k])[1:] for k in ORDER), g=t['sign'], x=t['tex'], m=t['scene']))
 open(f'{root}/app/web/themes.js', 'w', encoding='utf-8').write('// Made by themes/make.py; do not change it here. n: name, s: group, a: a line about it, l: light, c: its colours, v: the colours of the window, g: its sign, x: what its walls are made of, m: how it moves.\n'
