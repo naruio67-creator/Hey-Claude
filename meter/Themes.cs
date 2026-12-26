@@ -9,7 +9,7 @@ namespace ClaudeMeter
     enum Corner { Cut, Round, Scoop, Ogee, Step, Hewn, Armour, Soft }
     enum Emblem { Skull, Omega, BloodDrop, WingedSword, Wolf, Machine, Lily, GasMask,
         Fist, Cross, Drake, Eagle, Ankh, Ork, EightPoints,
-        Leaf, StarOrb, StrawHat, CrossedWings, FoxMask, Eye, HornedHelm, Bars }
+        Leaf, StarOrb, StrawHat, CrossedWings, FoxMask, Eye, HornedHelm, Bars, Sign }
     enum Rim { Cog, Laurel, Gems, Points, Fangs, HeavyCog, Halo, Bolts,
         Bastion, Chain, Flames, Sunburst, Glyphs, Scrap, Arrows,
         Blades, Aura, ShipWheel, Bricks, SwordGuard, Beads, Segments, None }
@@ -161,6 +161,8 @@ namespace ClaudeMeter
             All.InsertRange(0, Own());
             All.AddRange(MoreWarhammer());
             All.AddRange(Anime());
+            foreach (Theme t in All) if (!t.Clean) { t.Tones = new[] { t.Ink, t.Arc, t.TrimLight, t.Good }; ThemeMore.All.TryGetValue(t.Name, out t.Scene); }
+            All.AddRange(New());
             Now = All[0];
         }
 
@@ -525,6 +527,7 @@ namespace ClaudeMeter
                 case Emblem.GasMask: GasMask(g, cx, cy, u); break;
                 case Emblem.Skull: Painter.Skull(g, cx, cy, u); break;
                 case Emblem.Bars: Bars(g, cx, cy, u); break;
+                case Emblem.Sign: Sign(g, cx, cy, u); break;
                 default: MoreEmblems(g, cx, cy, u); break;
             }
         }

@@ -13,7 +13,7 @@ namespace ClaudeMeter
         Sparks, Gleam, Drops, Feathers, Snow, Code, Petals, Tracers,
         Forge, Parchment, Embers, GoldDust, Gauss, Scrap, Warp,
         Leaves, Lightning, Sea, Birds, Wisteria, Wisps, Hexes,
-        Ribbon, RibbonByDay
+        Ribbon, RibbonByDay, Scenery
     }
 
     // What stays the same while the numbers change: the plate, and the metal and the dial's face that lie in front of the moving shapes.
@@ -288,7 +288,7 @@ namespace ClaudeMeter
         public void Dispose() { Stop(); if (wide != null) wide.Dispose(); wide = null; }
     }
 
-    static class Mover
+    static partial class Mover
     {
         // How loud the owner or Claude is right now, 0 to 1. The app sets it about ten times a second, the ribbon follows it softly.
         public static volatile float Level;
@@ -340,10 +340,22 @@ namespace ClaudeMeter
             double t = Math.Max(0, time);
             float cx = what.Dial.X * k, cy = what.Dial.Y * k, reach = what.Reach * k;
             bool moves = time >= 0;
-            if (now.Clean) Voice(t);
+            if (now.Fresh)
+            {
+                if (moves)
+                {
+                    sheet.Within((int)r.X - 1, (int)r.Y - 1, (int)r.Right + 2, (int)r.Bottom + 2);
+                    Scenery(now.Scene, t);
+                    if (force > 0.01f) sheet.Spot(cx, cy, reach * (1.5f + 0.9f * force), now.Day ? Sheet.Pre(now.Arc) : Tone(now.Arc.R, now.Arc.G, now.Arc.B), 0.6f * force, 0, !now.Day); // somebody talks
+                    sheet.Keep(what.Stage.Below, room);
+                    sheet.Within(0, 0, sheet.W, sheet.H);
+                }
+            }
+            else if (now.Clean) Voice(t);
             else if (moves)
             {
                 sheet.Within((int)r.X - 1, (int)r.Y - 1, (int)r.Right + 2, (int)r.Bottom + 2);
+                if (!string.IsNullOrEmpty(now.Scene)) Scenery(now.Scene, t);
                 Play(now, t);
                 sheet.Keep(what.Stage.Below, room);
                 sheet.Within(0, 0, sheet.W, sheet.H);
@@ -359,8 +371,8 @@ namespace ClaudeMeter
             if (moves && since < Glint) glint = Soft(since / Glint);
             p.Ring.Draw(sheet, (float)Math.Max(0, Math.Min(1, what.Left)), Sheet.Pre(now.Arc), glint, now.Clean ? 0.35f : 0.8f);
             if (moves && !now.Clean && what.Left > 0.02 && what.Left < 0.99) p.Ring.Tip(sheet, (float)what.Left, Sheet.Pre(Painter.Blend(now.Arc, Color.White, 0.55f)), 0.42f + 0.16f * Sin(t * 1.9)); // its end glows
-            if (now.Clean) Mark(cx, cy, reach);
-            else if (moves) Rims(now, t);
+            if (now.Clean && !now.Fresh) Mark(cx, cy, reach);
+            else if (moves && !now.Clean) Rims(now, t);
             if (what.Hangs && p.Token == null) p.Token = Sprite.Make(15, 15, 15, 40, k, 2, g => Forge.DrawToken(g, 0, 0)).Sharpen(k < 1.6f ? 0.7f : 0.4f);
             if (what.Hangs) sheet.Stamp(p.Token, what.Token.X * k, what.Token.Y * k, moves ? Swing(now, t) : 0, 1, 1, 1);
         }
@@ -368,8 +380,9 @@ namespace ClaudeMeter
         // How long to wait for the next picture, in milliseconds. Windows itself waits in steps of 15.6.
         public static int Pause(Scene scene, double t)
         {
-            if (!scene.Theme.Clean) return Quick(scene.Theme.Motion, t) ? 15 : 31;
+            if (!scene.Theme.Clean) return Quick(scene.Theme.Motion, t) || !string.IsNullOrEmpty(scene.Theme.Scene) && Swift(scene.Theme.Scene, t) ? 15 : 31;
             if (Loud) return 15;
+            if (scene.Theme.Fresh) return Swift(scene.Theme.Scene, t) ? 15 : 31;
             return scene.Lows.Count > 0 ? 46 : t % Every(scene.Theme) < Glint + 0.1 ? 31 : 93; // at rest the ribbon is so slow that a few pictures are enough
         }
 

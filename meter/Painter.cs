@@ -341,11 +341,11 @@ namespace ClaudeMeter
                 using (var g = Graphics.FromImage(made.Below.Face))
                 {
                     var whole = new Rectangle(0, 0, w, h);
-                    using (var b = Layer(w, h, scale, 1 - clear, 0, q => IronPlate(q, plate), fine)) g.DrawImage(b, whole);
+                    using (var b = Layer(w, h, scale, 1 - clear, now.Clean && !now.Fresh ? 0 : scale < 1.6f ? 0.5f : 0.3f, q => IronPlate(q, plate), fine)) g.DrawImage(b, whole);
                     if (screens != null) using (var b = Layer(w, h, scale, 1 - 0.45f * clear, 0, screens, fine)) g.DrawImage(b, whole);
                 }
                 using (var g = Graphics.FromImage(made.Metal.Face))
-                using (var b = Layer(w, h, scale, 1, scale < 1.6f ? 0.45f : 0.2f, q => { if (metal != null) metal(q); if (!Mover.Turns(now.Rim)) Forge.DrawRim(q, dial.X, dial.Y, reach); Face(q, dial.X, dial.Y, reach, !now.Clean); }, fine)) g.DrawImage(b, new Rectangle(0, 0, w, h));
+                using (var b = Layer(w, h, scale, 1, scale < 1.6f ? 0.65f : 0.35f, q => { if (metal != null) metal(q); if (!Mover.Turns(now.Rim)) Forge.DrawRim(q, dial.X, dial.Y, reach); Face(q, dial.X, dial.Y, reach, !now.Clean || now.Fresh); }, fine)) g.DrawImage(b, new Rectangle(0, 0, w, h));
                 if (!now.Clean) made.FindEdge(plate, scale);
                 made.Inside = Inside(w, h, RectangleF.Inflate(plate, -2.4f, -2.4f), scale);
                 return made;
@@ -356,7 +356,7 @@ namespace ClaudeMeter
                 if (Mover.Turns(now.Rim))
                 {
                     Forge.OneTone = true;
-                    try { made.Rim = Sprite.Make(reach * 1.05f + 0.5f, scale, 2, g => Forge.DrawRim(g, 0, 0, reach)).Sharpen(scale < 1.6f ? 0.7f : 0.4f); } finally { Forge.OneTone = false; }
+                    try { made.Rim = Sprite.Make(reach * 1.05f + 0.5f, scale, 2, g => Forge.DrawRim(g, 0, 0, reach)).Sharpen(scale < 1.6f ? 0.9f : 0.55f); } finally { Forge.OneTone = false; }
                     made.Lamp = Sheet.Lamp(now.TrimLight, now.TrimDark);
                 }
                 int left = (int)((dial.X - reach) * scale), top = (int)((dial.Y - reach) * scale), box = (int)(2 * reach * scale) + 2;
@@ -776,6 +776,7 @@ namespace ClaudeMeter
             if (Theme.Now.Clean) // one colour with a thin edge
             {
                 float line = grid > 0 ? Math.Max(1, (float)Math.Round(grid)) / grid : 1, c = r.Height < 50 ? 99 : 11;
+                if (Theme.Now.Fresh) { Forge.FreshPlate(g, r, c, line); return; }
                 using (var edge = Forge.Outline(r, c))
                 using (var b = new SolidBrush(Brass)) g.FillPath(b, edge);
                 using (var face = Forge.Outline(RectangleF.Inflate(r, -line, -line), c == 99 ? 99 : c - line / 1.7f))
